@@ -1,78 +1,89 @@
-// sound-effects.js — every sound is synthesized with WebAudio in code.
-// No audio assets, no network. Sounds start after the first user gesture.
+// Tideledger — procedural WebAudio sound. No audio assets: cast whoosh,
+// nibble plips, bite alarm, reel clicks, line snap, and a landed fanfare
+// that grows with rarity tier. Audio unlocks on the first user gesture.
+"use strict";
 
-let audioCtx = null;
-let masterGain = null;
+TL.sound = (function () {
+  let ctx = null;
+  let master = null;
 
-export function unlockAudio() {
-  if (audioCtx) {
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    return;
+  function ensure() {
+    if (ctx) {
+      if (ctx.state === "suspended") ctx.resume();
+      return true;
+    }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0.32;
+      master.connect(ctx.destination);
+      return true;
+    } catch {
+      return false;
+    }
   }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  audioCtx = new AC();
-  masterGain = audioCtx.createGain();
-  masterGain.gain.value = 0.5;
-  masterGain.connect(audioCtx.destination);
-}
 
-function tone(freqFrom, freqTo, seconds, type, volume, delay = 0) {
-  if (!audioCtx) return;
-  const t0 = audioCtx.currentTime + delay;
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freqFrom, t0);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqTo), t0 + seconds);
-  gain.gain.setValueAtTime(volume, t0);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + seconds);
-  osc.connect(gain).connect(masterGain);
-  osc.start(t0);
-  osc.stop(t0 + seconds + 0.02);
-}
+  function tone(freq, dur, type, gain, slideTo, delay) {
+    if (!ensure()) return;
+    const t0 = ctx.currentTime + (delay || 0);
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type || "sine";
+    osc.frequency.setValueAtTime(freq, t0);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
+    g.gain.setValueAtTime(gain || 0.2, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  }
 
-function noiseBurst(seconds, volume, filterFreq, delay = 0) {
-  if (!audioCtx) return;
-  const t0 = audioCtx.currentTime + delay;
-  const length = Math.max(1, Math.floor(audioCtx.sampleRate * seconds));
-  const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
-  const source = audioCtx.createBufferSource();
-  source.buffer = buffer;
-  const filter = audioCtx.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.frequency.value = filterFreq;
-  const gain = audioCtx.createGain();
-  gain.gain.value = volume;
-  source.connect(filter).connect(gain).connect(masterGain);
-  source.start(t0);
-}
+  function noise(dur, gain, filterFreq, delay) {
+    if (!ensure()) return;
+    const t0 = ctx.currentTime + (delay || 0);
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = filterFreq || 900;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain || 0.2, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(master);
+    src.start(t0);
+  }
 
-export const sfx = {
-  castWhoosh() { noiseBurst(0.35, 0.25, 900); },
-  splash(big = false) { noiseBurst(big ? 0.5 : 0.28, big ? 0.5 : 0.3, 650); tone(320, 120, 0.25, "sine", 0.12); },
-  nibble() { tone(700, 520, 0.09, "sine", 0.10); },
-  biteAlarm() { tone(980, 980, 0.12, "square", 0.10); tone(1240, 1240, 0.16, "square", 0.10, 0.1); },
-  hookSet() { tone(300, 720, 0.14, "triangle", 0.22); noiseBurst(0.2, 0.3, 800); },
-  reelClick() { tone(1500, 1300, 0.03, "square", 0.035); },
-  surgeWarning() { tone(220, 440, 0.22, "sawtooth", 0.08); },
-  lineSnap() { tone(1800, 200, 0.3, "sawtooth", 0.2); noiseBurst(0.25, 0.35, 2400); },
-  escape() { tone(600, 240, 0.4, "sine", 0.16); },
-  catchFanfare(rarity = 0) {
-    const base = 523 + rarity * 40;
-    const steps = rarity >= 5 ? [0, 4, 7, 12, 16, 19, 24]
-      : rarity >= 3 ? [0, 4, 7, 12, 16, 19] : [0, 4, 7, 12];
-    steps.forEach((step, i) => {
-      const freq = base * Math.pow(2, step / 12);
-      tone(freq, freq, 0.24, "triangle", 0.2, i * 0.1);
-    });
-    if (rarity >= 3) tone(base * 2, base * 3, 0.5, "sine", 0.12, steps.length * 0.1);
-    noiseBurst(0.45, 0.35, 700, 0.05);
-  },
-  coinClink() { tone(1560, 1560, 0.09, "square", 0.07); tone(2090, 2090, 0.14, "square", 0.07, 0.07); },
-  buyChime() { tone(880, 880, 0.1, "triangle", 0.16); tone(1320, 1320, 0.18, "triangle", 0.16, 0.09); },
-  denied() { tone(200, 160, 0.18, "square", 0.1); },
-  dayEnd() { [392, 330, 262].forEach((f, i) => { tone(f, f, 0.35, "triangle", 0.18, i * 0.22); }); },
-};
+  return {
+    unlock: function () { ensure(); },
+    cast: function () { noise(0.35, 0.16, 1400); tone(520, 0.3, "sine", 0.05, 180); },
+    splash: function () { noise(0.28, 0.22, 700); },
+    nibble: function () { tone(880, 0.09, "sine", 0.1, 620); },
+    bite: function () {
+      tone(1180, 0.12, "square", 0.08);
+      tone(1180, 0.12, "square", 0.08, null, 0.14);
+      noise(0.2, 0.2, 900);
+    },
+    reelClick: function () { noise(0.04, 0.07, 2600); },
+    surgeWarn: function () { tone(340, 0.22, "sawtooth", 0.07, 300); },
+    snap: function () { noise(0.16, 0.3, 3200); tone(220, 0.4, "sawtooth", 0.1, 70); },
+    escape: function () { tone(420, 0.35, "sine", 0.1, 160); },
+    coin: function () { tone(1320, 0.1, "triangle", 0.12); tone(1760, 0.16, "triangle", 0.12, null, 0.08); },
+    fanfare: function (tier) {
+      const base = [523, 587, 659, 784, 880, 1046][tier] || 523;
+      const notes = tier >= 3 ? [0, 4, 7, 12, 16] : [0, 4, 7];
+      notes.forEach(function (semi, i) {
+        tone(base * Math.pow(2, semi / 12), 0.34, "triangle", 0.16, null, i * 0.11);
+      });
+      if (tier >= 4) noise(0.6, 0.1, 1800, 0.2);
+    },
+  };
+})();

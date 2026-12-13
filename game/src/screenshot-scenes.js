@@ -1,175 +1,187 @@
-// screenshot-scenes.js — deterministic composed scenes (?shot=1..4) so
-// screenshots are real renders of the game's own code at its best:
-// a Legendary tension fight with its rarity badge, the bite plunge, a
-// Mythic catch landed in its halo, and the dusk shop/collection ledger.
-// Each scene keeps water, line, fish, catch counter and log/shop visible.
+// Tideledger — deterministic screenshot scenes (?shot=1..4). Each scene
+// forces a full game state and freezes animation on a good frame so the
+// contact sheet shows the real game: a Legendary tension fight, the bite
+// plunge, a Mythic landing, and the shop + day ledger at dusk.
+"use strict";
 
-import { speciesById, fishValueCoins, rarityColor } from "./species-catalog.js";
-
-function logEntry(id, weightKg) {
-  const species = speciesById(id);
-  return { species, weightKg, value: fishValueCoins(species, weightKg) };
-}
-
-function seedLedger(state, coins, earned, catchCount, entries, discoveredIds) {
-  state.coins = coins;
-  state.earned = earned;
-  state.catchCount = catchCount;
-  state.catchLog = entries;
-  state.discovered = new Set(discoveredIds);
-}
-
-function gatherShadows(state, cx, cy) {
-  const spots = [[-90, 34], [70, 52], [-30, 86], [120, 20], [-150, 70]];
-  state.shadows.forEach((shadow, i) => {
-    shadow.x = cx + spots[i % spots.length][0];
-    shadow.y = cy + spots[i % spots.length][1];
-    shadow.angle = i % 2 ? Math.PI - 0.3 : 0.25;
-    shadow.len = 66 + i * 9;
+function shotLog(state, rows) {
+  state.log = rows.map(function (r) {
+    return { species: TL.speciesByName(r[0]), kg: r[1], value: r[2], spot: state.spot };
   });
 }
 
-function shotOneLegendaryFight(state) {
-  state.clockMin = 17 * 60 + 50;
-  state.weatherId = "drizzle";
-  state.spotId = "lantern";
-  state.baitId = "glow";
-  state.baitStock = { crumb: 11, worm: 5, glow: 3 };
-  state.upgrades = { rod: 2, line: 1, box: 1, charm: 2 };
-  seedLedger(state, 164, 238, 11,
-    [logEntry("cinder-tetra", 0.9), logEntry("lanternfish", 2.9),
-     logEntry("tempest-angler", 5.4), logEntry("inkfin-cuttle", 2.4)],
-    ["sunny-dace", "reed-perch", "mudskipper", "pebble-goby", "marsh-minnow",
-     "dockside-smelt", "harbor-roach", "silver-sprat", "copper-bream", "dusk-eel",
-     "cinder-tetra", "cobalt-runner", "lanternfish", "channel-pike", "moon-trout",
-     "inkfin-cuttle", "ember-catfish", "tempest-angler", "scarlet-arowana"]);
-  state.castPower = 0.84;
-  state.depthZone = "far";
-  state.bobber = { x: 752, y: 414 };
-  const koi = speciesById("glass-koi");
-  state.phase = "fight";
-  state.reeling = true;
-  state.fight = {
-    species: koi, weightKg: 7.8, value: fishValueCoins(koi, 7.8),
-    distance: 44, tension: 58, stamina: 74, maxStamina: 158, pull: 2.15,
-    surgePhase: "warn", surgeTimer: 0.4, surgeChain: 1, snapTimer: 0, slackTimer: 0,
-    fishAngle: Math.PI, fishWag: 2.2, flash: 0.45, reelClickTimer: 0, elapsed: 9.6,
-  };
-  state.prompt = null;
-  state.banner = null;
-  gatherShadows(state, 620, 480);
+function shotCollection(state, counts) {
+  state.collection = new Set();
+  counts.forEach(function (n, tier) {
+    TL.SPECIES_BY_TIER[tier].slice(0, n).forEach(function (s) { state.collection.add(s.id); });
+  });
 }
 
-function shotTwoBitePlunge(state) {
-  state.clockMin = 7 * 60 + 20;
-  state.weatherId = "calm";
-  state.spotId = "shallows";
-  state.baitId = "crumb";
-  state.baitStock = { crumb: 16, worm: 8, glow: 3 };
-  state.upgrades = { rod: 0, line: 0, box: 0, charm: 0 };
-  seedLedger(state, 46, 58, 4,
-    [logEntry("mudskipper", 0.4), logEntry("sunny-dace", 0.8),
-     logEntry("silver-sprat", 0.9), logEntry("reed-perch", 1.1)],
-    ["mudskipper", "sunny-dace", "reed-perch", "pebble-goby", "silver-sprat", "marsh-minnow"]);
-  state.castPower = 0.55;
-  state.depthZone = "mid";
-  state.bobber = { x: 621, y: 489 };
-  state.phase = "bite";
-  state.bobberDip = 1;
-  const perch = speciesById("reed-perch");
-  state.pending = {
-    species: perch, weightKg: 1.4, value: fishValueCoins(perch, 1.4),
-    biteAt: 4, nibbles: [], nibbleIndex: 0, elapsed: 4, biteWindow: 0.9,
-  };
-  state.biteTimer = 0.62;
-  state.prompt = "STRIKE NOW — SPACE or click!  (nibbles were the fake-outs)";
-  state.banner = null;
-  gatherShadows(state, 621, 489);
-  state.ripples.push({ x: 621, y: 492, age: 0.25 }, { x: 621, y: 492, age: 0.65 });
+function shotContracts(state, rows) {
+  state.contracts = rows.map(function (r) {
+    return { kind: r[0], text: r[1], progress: r[2], target: r[3], reward: r[4], done: r[2] >= r[3] };
+  });
+  state.contractsDone = state.contracts.filter(function (c) { return c.done; }).length;
 }
 
-function shotThreeMythicLanded(state) {
-  state.clockMin = 18 * 60 + 25;
-  state.weatherId = "drizzle";
-  state.spotId = "lantern";
-  state.baitId = "glow";
-  state.baitStock = { crumb: 9, worm: 4, glow: 1 };
-  state.upgrades = { rod: 2, line: 2, box: 1, charm: 3 };
-  const mythic = logEntry("dawnveil-serpent", 10.6);
-  seedLedger(state, 212, 402, 16,
-    [logEntry("lanternfish", 3.1), logEntry("tempest-angler", 6.2),
-     logEntry("glass-koi", 6.4), mythic],
-    ["sunny-dace", "reed-perch", "mudskipper", "pebble-goby", "marsh-minnow",
-     "dockside-smelt", "thicket-carp", "dune-loach", "harbor-roach", "prickleback",
-     "silver-sprat", "copper-bream", "dusk-eel", "velvet-mudfish", "cobalt-runner",
-     "cinder-tetra", "stonebarbel", "kelp-wrasse", "lanternfish", "channel-pike",
-     "moon-trout", "inkfin-cuttle", "ember-catfish", "prism-ray",
-     "tempest-angler", "scarlet-arowana", "glass-koi", "dawnveil-serpent"]);
-  state.caughtLegendary = true;
-  state.phase = "landed";
-  state.landed = { species: mythic.species, weightKg: 10.6, value: mythic.value, t: 3.2 };
-  state.banner = {
-    title: "MYTHIC — Dawnveil Serpent landed!",
-    sub: "NEW SPECIES · 10.6 kg · ★★★★★★ · worth " + mythic.value + " coins · collection 28/34",
-    color: rarityColor(5), t: 3.2, rarity: 5,
-  };
-  state.prompt = "Catch #16 counted in the log — sell it or cast again";
-  state.bobber = { x: 560, y: 520 };
-  gatherShadows(state, 600, 520);
-  state.ripples.push({ x: 330, y: 486, age: 0.3 }, { x: 352, y: 500, age: 0.7 });
-  for (let i = 0; i < 30; i++) {
+function shotShadows(state, rows) {
+  state.shadows = rows.map(function (r, i) {
+    return {
+      species: TL.speciesByName(r[0]), x: r[1], y: r[2], len: r[3],
+      dir: r[4], seed: i * 1.37, vx: 0, baseY: r[2],
+    };
+  });
+}
+
+function shotSplash(state, x, y, n) {
+  const rng = TL.mulberry32(1234);
+  for (let i = 0; i < n; i++) {
     state.particles.push({
-      x: 336 + Math.sin(i * 2.7) * 90, y: 420 - (i % 7) * 16,
-      vx: Math.sin(i) * 40, vy: -30 - (i % 5) * 22,
-      size: 2.4 + (i % 3), age: 0.12, life: 0.9,
-      color: i % 3 ? rarityColor(5) : "#ffffff",
+      x: x + (rng() - 0.5) * 190, y: y - rng() * 46,
+      vx: 0, vy: 0, r: 1.8 + rng() * 3.4,
+      life: 0.8, maxLife: 0.9, color: "rgba(225,245,255,0.92)",
     });
   }
 }
 
-function shotFourShopCollection(state) {
-  state.clockMin = 18 * 60 + 5;
-  state.weatherId = "drizzle";
-  state.spotId = "lantern";
-  state.baitId = "glow";
-  state.baitStock = { crumb: 9, worm: 4, glow: 2 };
-  state.upgrades = { rod: 2, line: 2, box: 1, charm: 2 };
-  seedLedger(state, 286, 342, 15,
-    [logEntry("lanternfish", 2.9), logEntry("ember-catfish", 5.8),
-     logEntry("solar-manta", 7.2), logEntry("prism-ray", 4.4)],
-    ["sunny-dace", "reed-perch", "mudskipper", "pebble-goby", "marsh-minnow",
-     "dockside-smelt", "thicket-carp", "harbor-roach", "silver-sprat",
-     "copper-bream", "dusk-eel", "cobalt-runner", "cinder-tetra", "kelp-wrasse",
-     "lanternfish", "channel-pike", "moon-trout", "prism-gar", "saffron-sole",
-     "inkfin-cuttle", "ember-catfish", "prism-ray", "gilded-sturgeon",
-     "tempest-angler", "solar-manta"]);
-  state.castPower = 0.8;
-  state.depthZone = "far";
-  state.bobber = { x: 734, y: 426 };
-  state.phase = "wait";
-  state.bobberDip = 0.35;
-  const koi = speciesById("glass-koi");
-  state.pending = {
-    species: koi, weightKg: 6.8, value: fishValueCoins(koi, 6.8),
-    biteAt: 5, nibbles: [1.2], nibbleIndex: 1, elapsed: 2.4, biteWindow: 0.6,
-  };
-  state.banner = {
-    title: "Goal reached — 342 / 320 coins",
-    sub: "Collection 25/34 · Glass Koi and Mythic still out there",
-    color: "#ffd94d", t: 2.4,
-  };
-  state.prompt = "Glow lure at Lantern Pier, dusk drizzle — Epic+ odds are live";
-  gatherShadows(state, 734, 426);
-  state.shadows[0].species = koi;
-  state.shadows[0].len = 118;
-  state.ripples.push({ x: 734, y: 429, age: 0.4 });
-}
+TL.applyShot = function (state) {
+  const match = /[?&]shot=([1-4])/.exec(window.location.search);
+  if (!match) return false;
+  const shot = parseInt(match[1], 10);
+  state.frozen = true;
+  state.time = 12.34;
+  state.particles = [];
+  state.message = "";
+  state.messageT = 0;
+  state.holding = false;
 
-export function applyScreenshotScene(state, shotNumber) {
-  state.screenshotMode = true;
-  state.timeMs = 42000;
-  if (shotNumber === 1) shotOneLegendaryFight(state);
-  else if (shotNumber === 2) shotTwoBitePlunge(state);
-  else if (shotNumber === 3) shotThreeMythicLanded(state);
-  else if (shotNumber === 4) shotFourShopCollection(state);
-}
+  if (shot === 1) {
+    // COVER: Legendary Glass Koi fight at Lantern Pier, dusk.
+    state.day = 3;
+    state.dayT = 0.88;
+    state.weather = "clear";
+    state.spot = 3;
+    state.bait = 2;
+    state.coins = 612;
+    state.catchCount = 14;
+    state.dayEarned = 486;
+    state.rivalCoins = 462;
+    state.upgrades = { rod: 1, line: 1, charm: 1 };
+    state.mode = "fight";
+    state.current = { species: TL.speciesByName("Glass Koi"), kg: 4.6, value: 451, spot: 3 };
+    state.tension = 68;
+    state.distance = 38;
+    state.surgeState = "telegraph";
+    state.fightFish = { x: 578, y: TL.WATER_Y + 46, len: 254 };
+    shotContracts(state, [
+      ["rarePlus", "Land 2 Rare-or-better fish", 2, 2, 120],
+      ["earn", "Earn 300 coins before dusk", 300, 300, 100],
+      ["epic", "Land any Epic fish", 0, 1, 220],
+    ]);
+    shotLog(state, [
+      ["Scarlet Arowana", 3.1, 105], ["Ember Koi", 1.8, 61], ["Jade Perch", 1.2, 22],
+      ["Verdant Koi", 1.6, 29], ["Harbor Perch", 0.9, 9],
+    ]);
+    shotCollection(state, [8, 6, 3, 1, 1, 0]);
+    shotShadows(state, [
+      ["Violet Ray", 660, 590, 120, -1], ["Lantern Fry", 430, 612, 64, 1],
+      ["Dockside Carp", 740, 640, 104, -1],
+    ]);
+    shotSplash(state, 545, TL.WATER_Y + 16, 30);
+  } else if (shot === 2) {
+    // BITE: bobber plunge + strike ring in the Reedbed, morning.
+    state.day = 2;
+    state.dayT = 0.34;
+    state.weather = "clear";
+    state.spot = 1;
+    state.bait = 1;
+    state.coins = 348;
+    state.catchCount = 7;
+    state.dayEarned = 186;
+    state.rivalCoins = 171;
+    state.upgrades = { rod: 1, line: 0, charm: 0 };
+    state.mode = "bite";
+    state.castQuality = 1;
+    state.bobber.x = 638;
+    state.bobber.y = TL.WATER_Y + 8;
+    state.biteWindow = 0.8;
+    state.biteRemain = 0.54;
+    state.current = { species: TL.speciesByName("Scarlet Arowana"), kg: 2.9, value: 99, spot: 1 };
+    shotContracts(state, [
+      ["rarePlus", "Land 2 Rare-or-better fish", 1, 2, 120],
+      ["reedbed", "Land 2 fish in the Reedbed", 1, 2, 140],
+      ["earn", "Earn 300 coins before dusk", 186, 300, 100],
+    ]);
+    shotLog(state, [
+      ["Verdant Koi", 1.9, 34], ["Jade Perch", 1.1, 20], ["Harbor Perch", 0.8, 8],
+      ["Reed Dace", 0.6, 6], ["Mud Minnow", 0.4, 4],
+    ]);
+    shotCollection(state, [6, 4, 1, 0, 0, 0]);
+    shotShadows(state, [
+      ["Scarlet Arowana", 596, 548, 150, 1], ["Fern Ray", 690, 596, 118, -1],
+      ["Ribbon Eel", 540, 622, 108, 1], ["Verdant Koi", 724, 552, 92, -1],
+      ["Silt Catfish", 468, 648, 96, 1],
+    ]);
+    shotSplash(state, 638, TL.WATER_Y + 14, 18);
+  } else if (shot === 3) {
+    // LANDED: Mythic Dawnveil Serpent, halo, banner, contracts complete.
+    state.day = 3;
+    state.dayT = 0.93;
+    state.weather = "clear";
+    state.spot = 3;
+    state.bait = 2;
+    state.coins = 3412;
+    state.catchCount = 15;
+    state.dayEarned = 3246;
+    state.rivalCoins = 512;
+    state.upgrades = { rod: 2, line: 2, charm: 2 };
+    state.mode = "landed";
+    state.lastCatch = { species: TL.speciesByName("Dawnveil Serpent"), kg: 18.4, value: 2760, spot: 3, isNew: true };
+    shotContracts(state, [
+      ["epic", "Land any Epic fish", 1, 1, 220],
+      ["rarePlus", "Land 2 Rare-or-better fish", 2, 2, 120],
+      ["earn", "Earn 300 coins before dusk", 300, 300, 100],
+    ]);
+    shotLog(state, [
+      ["Dawnveil Serpent", 18.4, 2760], ["Glass Koi", 4.6, 451], ["Scarlet Arowana", 3.1, 105],
+      ["Ember Koi", 1.8, 61], ["Jade Perch", 1.2, 22],
+    ]);
+    shotCollection(state, [6, 6, 4, 2, 2, 1]);
+    shotShadows(state, [
+      ["Violet Ray", 680, 606, 116, -1], ["Lantern Fry", 420, 628, 60, 1],
+    ]);
+    shotSplash(state, 440, TL.WATER_Y + 20, 24);
+  } else {
+    // SHOP + DAY LEDGER: dusk drizzle, upgrades, 3/3 contracts, rival beaten.
+    state.day = 3;
+    state.dayT = 0.97;
+    state.weather = "drizzle";
+    state.spot = 3;
+    state.bait = 2;
+    state.coins = 1284;
+    state.catchCount = 16;
+    state.dayEarned = 742;
+    state.rivalCoins = 688;
+    state.upgrades = { rod: 2, line: 1, charm: 2 };
+    state.mode = "dayend";
+    state.shopOpen = true;
+    state.daySummary = {
+      day: 3, catches: 16, earned: 742, contractsDone: 3, newSpecies: 2,
+      best: "Glass Koi 4.6kg", rival: 688, won: true,
+    };
+    shotContracts(state, [
+      ["rarePlus", "Land 2 Rare-or-better fish", 2, 2, 120],
+      ["channelKg", "Catch a Channel fish over 4 kg", 1, 1, 160],
+      ["earn", "Earn 300 coins before dusk", 300, 300, 100],
+    ]);
+    shotLog(state, [
+      ["Glass Koi", 4.6, 451], ["Cobalt Sturgeon", 4.8, 163], ["Scarlet Arowana", 3.1, 105],
+      ["Amber Catfish", 2.6, 47], ["Jade Perch", 1.2, 22],
+    ]);
+    shotCollection(state, [8, 6, 4, 2, 2, 0]);
+    shotShadows(state, [
+      ["Violet Ray", 660, 600, 118, -1], ["Dockside Carp", 470, 636, 100, 1],
+    ]);
+  }
+  return true;
+};

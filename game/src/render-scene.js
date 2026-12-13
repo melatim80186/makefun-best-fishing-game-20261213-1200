@@ -1,480 +1,44 @@
-// render-scene.js — sky that runs dawn to dusk, layered water, the pier,
-// the fisher, the rod and line, bobber, aim arc, tension meter, banners.
-// Everything is drawn in canvas; the scene carries the mood of the day.
+// Tideledger — scene renderer: dawn-to-dusk harbor sky, layered animated
+// water, pier with lanterns, angler + bending rod + taut line, rival Marla
+// on the far pier, weather, particles, and every in-scene overlay (cast
+// power meter, bite strike ring, surge warning, tension meter, landed
+// banner, shop, day ledger). The right-hand panel lives in render-panel.js.
+"use strict";
 
-import { drawFish, fishLengthForWeight, drawRarityBadge } from "./render-fish.js";
-import { rarityColor } from "./species-catalog.js";
-import { spotById, weatherById, dayPhaseName } from "./spots-and-weather.js";
-import { SCENE_W, WATER_Y, PIER_Y, ROD_TIP, castTargetForPower, depthZoneForPower, depthZoneLabel } from "./cast-and-bite.js";
-import { greenZone, snapThreshold, fightFishPosition } from "./tension-fight.js";
+TL.SCENE_W = 880;
+TL.WATER_Y = 468;
+TL.DECK_Y = 438;
 
-function lerp(a, b, t) { return a + (b - a) * t; }
-function mixColor(c1, c2, t) {
-  const p = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
-  const a = p(c1), b = p(c2);
-  return "rgb(" + a.map((v, i) => Math.round(lerp(v, b[i], t))).join(",") + ")";
+function hexRgb(hex) {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+}
+function mixHex(a, b, t) {
+  const ca = hexRgb(a);
+  const cb = hexRgb(b);
+  const c = ca.map(function (v, i) { return Math.round(TL.lerp(v, cb[i], t)); });
+  return "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")";
 }
 
-// Sky keyframes across the day: [hour, top, horizon, sunColor]
 const SKY_KEYS = [
-  [6, "#7d9fd6", "#ffd9a3", "#ffdf8a"],
-  [8, "#5aa7e0", "#cfeef7", "#fff3b0"],
-  [12, "#3f96dd", "#d8f3fb", "#fff8cc"],
-  [15, "#4a90cf", "#f2e3bb", "#ffe9a3"],
-  [17.5, "#5d7fc0", "#ffb37a", "#ffb35c"],
-  [19, "#3c4a7d", "#ff8f66", "#ff9a5c"],
+  { top: "#2c3e70", mid: "#b85c7a", horizon: "#f2a65a", sun: "#ffd9a0" }, // dawn
+  { top: "#3a7bd5", mid: "#7ec3e8", horizon: "#dff3f7", sun: "#fff3c4" }, // morning
+  { top: "#2f6fb8", mid: "#6fb3dd", horizon: "#f7e3b0", sun: "#ffe9a8" }, // afternoon
+  { top: "#241f4e", mid: "#8c3f6e", horizon: "#f2762e", sun: "#ff9a4d" }, // dusk
 ];
 
-export function skyAtHour(hour) {
-  for (let i = 0; i < SKY_KEYS.length - 1; i++) {
-    const [h1, t1, b1, s1] = SKY_KEYS[i];
-    const [h2, t2, b2, s2] = SKY_KEYS[i + 1];
-    if (hour >= h1 && hour <= h2) {
-      const t = (hour - h1) / (h2 - h1);
-      return { top: mixColor(t1, t2, t), horizon: mixColor(b1, b2, t), sun: mixColor(s1, s2, t) };
-    }
-  }
-  const last = SKY_KEYS[SKY_KEYS.length - 1];
-  return { top: last[1], horizon: last[2], sun: last[3] };
-}
-
-function drawSkyAndHills(ctx, state) {
-  const hour = state.clockMin / 60;
-  const sky = skyAtHour(hour);
-  const grad = ctx.createLinearGradient(0, 0, 0, WATER_Y);
-  grad.addColorStop(0, sky.top);
-  grad.addColorStop(1, sky.horizon);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, SCENE_W, WATER_Y + 2);
-
-  // sun arcs across; at dusk it kisses the water
-  const dayT = Math.max(0, Math.min(1, (hour - 6) / 13));
-  const sunX = 120 + dayT * 620;
-  const sunY = 262 - Math.sin(dayT * Math.PI) * 185;
-  const glow = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 95);
-  glow.addColorStop(0, sky.sun);
-  glow.addColorStop(0.35, "rgba(255,230,160,0.55)");
-  glow.addColorStop(1, "rgba(255,230,160,0)");
-  ctx.fillStyle = glow;
-  ctx.beginPath(); ctx.arc(sunX, sunY, 95, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = sky.sun;
-  ctx.beginPath(); ctx.arc(sunX, sunY, 27, 0, Math.PI * 2); ctx.fill();
-
-  // drifting clouds
-  ctx.fillStyle = "rgba(255,255,255,0.82)";
-  for (let i = 0; i < 5; i++) {
-    const cx = ((i * 213 + state.timeMs / (90 + i * 22)) % (SCENE_W + 220)) - 110;
-    const cy = 52 + i * 34;
-    const s = 0.8 + (i % 3) * 0.35;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 52 * s, 17 * s, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + 34 * s, cy + 5, 38 * s, 13 * s, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx - 36 * s, cy + 6, 34 * s, 12 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // birds
-  ctx.strokeStyle = "rgba(30,55,80,0.65)";
-  ctx.lineWidth = 2.2;
-  for (let i = 0; i < 4; i++) {
-    const bx = ((i * 260 + state.timeMs / 46) % (SCENE_W + 80)) - 40;
-    const by = 84 + i * 26 + Math.sin(state.timeMs / 500 + i) * 5;
-    const flap = Math.sin(state.timeMs / 160 + i * 2) * 5;
-    ctx.beginPath();
-    ctx.moveTo(bx - 11, by + flap);
-    ctx.quadraticCurveTo(bx - 3, by - 4, bx, by);
-    ctx.quadraticCurveTo(bx + 3, by - 4, bx + 11, by + flap);
-    ctx.stroke();
-  }
-
-  // far hills + lighthouse silhouette
-  ctx.fillStyle = "rgba(52,96,110,0.55)";
-  ctx.beginPath();
-  ctx.moveTo(0, WATER_Y);
-  ctx.quadraticCurveTo(150, 238, 330, 292);
-  ctx.quadraticCurveTo(520, 226, 700, 288);
-  ctx.quadraticCurveTo(800, 262, SCENE_W, 292);
-  ctx.lineTo(SCENE_W, WATER_Y);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "rgba(36,72,88,0.8)";
-  ctx.beginPath();
-  ctx.moveTo(0, WATER_Y);
-  ctx.quadraticCurveTo(210, 272, 430, 306);
-  ctx.quadraticCurveTo(640, 268, SCENE_W, 308);
-  ctx.lineTo(SCENE_W, WATER_Y);
-  ctx.closePath(); ctx.fill();
-
-  // lighthouse on the right headland, lamp lit toward dusk
-  const lx = 778, ly = 300;
-  ctx.fillStyle = "#f4efe4";
-  ctx.beginPath();
-  ctx.moveTo(lx - 11, ly); ctx.lineTo(lx - 7, ly - 62); ctx.lineTo(lx + 7, ly - 62); ctx.lineTo(lx + 11, ly);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#d8574a";
-  ctx.fillRect(lx - 9.4, ly - 44, 18.8, 12);
-  ctx.fillRect(lx - 8.2, ly - 20, 16.4, 11);
-  ctx.fillStyle = "#31465c";
-  ctx.fillRect(lx - 9, ly - 74, 18, 12);
-  ctx.beginPath();
-  ctx.moveTo(lx - 12, ly - 74); ctx.lineTo(lx, ly - 88); ctx.lineTo(lx + 12, ly - 74);
-  ctx.closePath(); ctx.fill();
-  if (hour > 16.4) {
-    const beam = ctx.createRadialGradient(lx, ly - 68, 2, lx, ly - 68, 70);
-    beam.addColorStop(0, "rgba(255,240,170,0.95)");
-    beam.addColorStop(1, "rgba(255,240,170,0)");
-    ctx.fillStyle = beam;
-    ctx.beginPath(); ctx.arc(lx, ly - 68, 70, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.fillStyle = hour > 16.4 ? "#ffe98a" : "#bcd6e4";
-  ctx.fillRect(lx - 4, ly - 72, 8, 8);
-}
-
-function drawWater(ctx, state) {
-  const spot = spotById(state.spotId);
-  const weather = weatherById(state.weatherId);
-  const grad = ctx.createLinearGradient(0, WATER_Y, 0, 720);
-  grad.addColorStop(0, spot.water[0]);
-  grad.addColorStop(1, spot.water[1]);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, WATER_Y, SCENE_W, 720 - WATER_Y);
-
-  // sun glitter path
-  const hour = state.clockMin / 60;
-  const dayT = Math.max(0, Math.min(1, (hour - 6) / 13));
-  const sunX = 120 + dayT * 620;
-  ctx.fillStyle = "rgba(255,236,170,0.20)";
-  for (let i = 0; i < 26; i++) {
-    const gy = WATER_Y + 14 + i * 15;
-    const spread = 26 + i * 7;
-    const gx = sunX + Math.sin(i * 12.9898 + Math.floor(state.timeMs / 420)) * spread;
-    ctx.fillRect(gx - 14 - i, gy, 28 + i * 2, 3);
-  }
-
-  // layered wave strokes
-  for (let row = 0; row < 9; row++) {
-    const wy = WATER_Y + 26 + row * 44;
-    ctx.strokeStyle = "rgba(255,255,255," + (0.20 - row * 0.012) + ")";
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    for (let x = 0; x <= SCENE_W; x += 16) {
-      const y = wy + Math.sin(x / 58 + state.timeMs / 620 + row * 1.7) * weather.waveAmp;
-      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-
-  // depth-zone bands while aiming, so cast choice is visible
-  if (state.phase === "aim" || state.phase === "charge") {
-    const zones = [
-      { power: 0.18, label: "NEAR" }, { power: 0.54, label: "MID" }, { power: 0.86, label: "FAR · DEEP" },
-    ];
-    ctx.font = "700 15px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    for (const zone of zones) {
-      const p = castTargetForPower(zone.power);
-      ctx.strokeStyle = "rgba(255,255,255,0.4)";
-      ctx.setLineDash([7, 7]);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, 78, 17, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.fillText(zone.label, p.x, p.y + 34);
-    }
-  }
-}
-
-function drawSpotDecor(ctx, state) {
-  const decor = spotById(state.spotId).decor;
-  const t = state.timeMs;
-  if (decor === "reeds") {
-    for (let i = 0; i < 26; i++) {
-      const rx = 356 + i * 19 + Math.sin(i * 7.3) * 6;
-      const baseY = 668 + Math.sin(i * 3.1) * 22;
-      const sway = Math.sin(t / 800 + i) * 6;
-      ctx.strokeStyle = i % 3 ? "#2e7d52" : "#46a068";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(rx, baseY);
-      ctx.quadraticCurveTo(rx + sway * 0.4, baseY - 62, rx + sway, baseY - 118 - (i % 4) * 14);
-      ctx.stroke();
-      if (i % 4 === 0) {
-        ctx.fillStyle = "#7a5230";
-        ctx.fillRect(rx + sway - 4, baseY - 132 - (i % 4) * 14, 8, 26);
-      }
-    }
-  } else if (decor === "rocks") {
-    ctx.fillStyle = "#7d8b94";
-    const rocks = [[430, 652, 66, 30], [612, 690, 92, 38], [760, 636, 54, 24], [520, 560, 40, 18]];
-    for (const [rx, ry, rw, rh] of rocks) {
-      ctx.beginPath();
-      ctx.ellipse(rx, ry, rw / 2, rh / 2, 0, Math.PI, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "rgba(255,255,255,0.35)";
-      ctx.beginPath();
-      ctx.ellipse(rx - rw * 0.14, ry - rh * 0.3, rw * 0.2, rh * 0.16, -0.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#7d8b94";
-    }
-  } else if (decor === "buoy") {
-    const bx = 742, by = 402 + Math.sin(t / 700) * 5;
-    ctx.fillStyle = "#d8574a";
-    ctx.beginPath();
-    ctx.moveTo(bx - 17, by + 16); ctx.lineTo(bx, by - 26); ctx.lineTo(bx + 17, by + 16);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(bx - 11, by - 4, 22, 8);
-    ctx.strokeStyle = "rgba(255,255,255,0.55)";
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.ellipse(bx, by + 20, 34, 7, 0, 0, Math.PI * 2); ctx.stroke();
-  } else if (decor === "lanterns") {
-    for (let i = 0; i < 4; i++) {
-      const lx = 420 + i * 118;
-      const ly = 352 + Math.sin(t / 900 + i * 2) * 4;
-      const glow = ctx.createRadialGradient(lx, ly, 2, lx, ly, 52);
-      glow.addColorStop(0, "rgba(255,214,120,0.9)");
-      glow.addColorStop(1, "rgba(255,180,80,0)");
-      ctx.fillStyle = glow;
-      ctx.beginPath(); ctx.arc(lx, ly, 52, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#ffca6a";
-      ctx.beginPath(); ctx.ellipse(lx, ly, 13, 16, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#a86a28";
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(lx, ly, 13, 16, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = "rgba(255,190,90,0.35)";
-      ctx.fillRect(lx - 8, ly + 22, 16, 42);
-    }
-  }
-}
-
-function drawPierAndFisher(ctx, state) {
-  // pier deck + posts
-  ctx.fillStyle = "#8a5a36";
-  ctx.fillRect(0, PIER_Y, 318, 16);
-  ctx.fillStyle = "#a06a3e";
-  for (let x = 4; x < 318; x += 42) ctx.fillRect(x, PIER_Y + 2, 36, 5);
-  ctx.fillStyle = "#6e4525";
-  for (const px of [26, 128, 232, 300]) ctx.fillRect(px, PIER_Y + 14, 15, 150);
-  ctx.fillStyle = "rgba(0,0,0,0.16)";
-  ctx.fillRect(0, PIER_Y + 16, 318, 10);
-
-  // tackle box + bucket on the pier
-  ctx.fillStyle = "#c2453a";
-  ctx.fillRect(52, PIER_Y - 30, 58, 30);
-  ctx.fillStyle = "#9c332a";
-  ctx.fillRect(52, PIER_Y - 30, 58, 8);
-  ctx.fillStyle = "#e8e2d4";
-  ctx.fillRect(74, PIER_Y - 38, 14, 9);
-  ctx.fillStyle = "#3f7fae";
-  ctx.beginPath();
-  ctx.moveTo(128, PIER_Y - 34); ctx.lineTo(164, PIER_Y - 34);
-  ctx.lineTo(159, PIER_Y); ctx.lineTo(133, PIER_Y);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#bfe6f5";
-  ctx.beginPath(); ctx.ellipse(146, PIER_Y - 34, 18, 5, 0, 0, Math.PI * 2); ctx.fill();
-
-  // fisher: boots, legs, coat, scarf, hat, arms to the rod grip
-  const fx = 212, feetY = PIER_Y;
-  const lean = state.phase === "fight" ? 7 : state.phase === "charge" ? -4 : 0;
-  ctx.strokeStyle = "#31465c";
-  ctx.lineWidth = 13;
-  ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(fx - 4, feetY - 58); ctx.lineTo(fx - 14, feetY - 4); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(fx + 8, feetY - 58); ctx.lineTo(fx + 22, feetY - 4); ctx.stroke();
-  ctx.fillStyle = "#26313d";
-  ctx.fillRect(fx - 26, feetY - 8, 24, 8);
-  ctx.fillRect(fx + 12, feetY - 8, 24, 8);
-  // coat
-  ctx.fillStyle = "#e0a83c";
-  ctx.beginPath();
-  ctx.moveTo(fx - 20, feetY - 52);
-  ctx.quadraticCurveTo(fx - 24 + lean, feetY - 108, fx - 6 + lean, feetY - 122);
-  ctx.lineTo(fx + 20 + lean, feetY - 122);
-  ctx.quadraticCurveTo(fx + 30 + lean, feetY - 88, fx + 24, feetY - 52);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#c78f2a";
-  ctx.fillRect(fx + 2 + lean * 0.6, feetY - 120, 5, 66);
-  // head + hat + scarf
-  ctx.fillStyle = "#f0bd93";
-  ctx.beginPath(); ctx.arc(fx + 7 + lean, feetY - 138, 16, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#b8452f";
-  ctx.beginPath(); ctx.ellipse(fx + 7 + lean, feetY - 150, 27, 7, -0.06, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(fx + 7 + lean, feetY - 152, 15, Math.PI, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#3f7fae";
-  ctx.fillRect(fx - 8 + lean, feetY - 126, 32, 10);
-  ctx.fillRect(fx - 14 + lean, feetY - 118, 9, 26);
-  // arms to grip
-  const grip = { x: fx + 52 + lean, y: feetY - 96 };
-  ctx.strokeStyle = "#e0a83c";
-  ctx.lineWidth = 11;
-  ctx.beginPath(); ctx.moveTo(fx + 16 + lean, feetY - 112); ctx.lineTo(grip.x - 8, grip.y + 4); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(fx + 12 + lean, feetY - 100); ctx.lineTo(grip.x + 14, grip.y - 8); ctx.stroke();
-  ctx.fillStyle = "#f0bd93";
-  ctx.beginPath(); ctx.arc(grip.x - 6, grip.y + 3, 7, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(grip.x + 15, grip.y - 9, 7, 0, Math.PI * 2); ctx.fill();
-  return grip;
-}
-
-function rodTipForState(state, grip) {
-  let bend = 0;
-  if (state.phase === "fight" && state.fight) bend = state.fight.tension / 112;
-  else if (state.phase === "bite") bend = 0.45;
-  else if (state.phase === "charge") bend = -0.35 - state.chargePower * 0.3;
+function skyAt(dayT) {
+  const scaled = TL.clamp(dayT, 0, 0.999) * 3;
+  const i = Math.floor(scaled);
+  const f = scaled - i;
+  const a = SKY_KEYS[i];
+  const b = SKY_KEYS[Math.min(3, i + 1)];
   return {
-    x: ROD_TIP.x + bend * 26,
-    y: ROD_TIP.y + bend * 58,
-    bend,
-    grip,
+    top: mixHex(a.top, b.top, f), mid: mixHex(a.mid, b.mid, f),
+    horizon: mixHex(a.horizon, b.horizon, f), sun: mixHex(a.sun, b.sun, f),
   };
 }
 
-function drawRodAndLine(ctx, state, grip) {
-  const tip = rodTipForState(state, grip);
-  // rod: two segments with a bend curve, guides as dots
-  ctx.strokeStyle = "#5a3d24";
-  ctx.lineWidth = 5;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(grip.x - 26, grip.y + 16);
-  ctx.quadraticCurveTo(
-    grip.x + 44, grip.y - 34 - tip.bend * 10,
-    tip.x, tip.y);
-  ctx.stroke();
-  ctx.strokeStyle = "#8a5a36";
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(grip.x + 6, grip.y - 6);
-  ctx.quadraticCurveTo(grip.x + 52, grip.y - 40 - tip.bend * 12, tip.x, tip.y);
-  ctx.stroke();
-  // reel
-  ctx.fillStyle = "#31465c";
-  ctx.beginPath(); ctx.arc(grip.x + 2, grip.y + 12, 10, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#c9d8e2";
-  ctx.beginPath(); ctx.arc(grip.x + 2, grip.y + 12, 5, 0, Math.PI * 2); ctx.fill();
-
-  // line endpoint: bobber, cast lure, or hooked fish mouth
-  let end = null;
-  if (state.phase === "cast" && state.castAnim) end = state.castAnim.pos;
-  else if (state.phase === "fight" && state.fight) {
-    const pos = fightFishPosition(state);
-    const len = fishLengthForWeight(state.fight.species, state.fight.weightKg);
-    end = { x: pos.x + len * 0.42, y: pos.y - 4 };
-  } else if (["wait", "bite"].includes(state.phase)) {
-    end = { x: state.bobber.x, y: state.bobber.y - state.bobberDip * 13 };
-  } else if (state.phase === "landed" && state.landed) {
-    const len = fishLengthForWeight(state.landed.species, state.landed.weightKg);
-    end = { x: 336 + len * 0.42, y: PIER_Y - 38 };
-  }
-  if (!end) return tip;
-
-  const taut = state.phase === "fight";
-  const vib = taut && state.fight.surgePhase === "surge"
-    ? Math.sin(state.timeMs / 28) * 3.2 : 0;
-  ctx.strokeStyle = taut ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.75)";
-  ctx.lineWidth = taut ? 2.6 : 1.8;
-  ctx.beginPath();
-  ctx.moveTo(tip.x, tip.y);
-  const sag = taut ? 4 : 42;
-  ctx.quadraticCurveTo(
-    (tip.x + end.x) / 2 + vib,
-    (tip.y + end.y) / 2 + sag,
-    end.x, end.y);
-  ctx.stroke();
-  return tip;
-}
-
-function drawBobberAndRipples(ctx, state) {
-  for (const ripple of state.ripples) {
-    ctx.strokeStyle = "rgba(255,255,255," + Math.max(0, 0.65 - ripple.age * 0.55) + ")";
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.ellipse(ripple.x, ripple.y, 12 + ripple.age * 56, 4 + ripple.age * 15, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  if (!["wait", "bite", "cast"].includes(state.phase)) return;
-  const pos = state.phase === "cast" && state.castAnim ? state.castAnim.pos : state.bobber;
-  const dip = state.phase === "cast" ? 0 : state.bobberDip * 13;
-  const bob = Math.sin(state.timeMs / 480) * 2.4;
-  if (state.phase !== "cast") {
-    ctx.strokeStyle = "rgba(255,255,255,0.5)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(pos.x, pos.y + 3, 20 + Math.sin(state.timeMs / 400) * 4, 5.5, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath(); ctx.arc(pos.x, pos.y + bob + dip, 9, 0, Math.PI); ctx.fill();
-  ctx.fillStyle = "#e0453a";
-  ctx.beginPath(); ctx.arc(pos.x, pos.y + bob + dip, 9, Math.PI, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#31465c";
-  ctx.fillRect(pos.x - 1.6, pos.y + bob + dip - 17, 3.2, 9);
-  ctx.fillStyle = "#ffd94d";
-  ctx.beginPath(); ctx.arc(pos.x, pos.y + bob + dip - 18, 3.6, 0, Math.PI * 2); ctx.fill();
-
-  if (state.phase === "bite") {
-    // the bite reads in the frame: splash ring + big marker + shrinking window
-    const pulse = 1 + Math.sin(state.timeMs / 90) * 0.12;
-    ctx.fillStyle = "#ffd94d";
-    ctx.strokeStyle = "#8a5a00";
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(pos.x, pos.y - 58, 21 * pulse, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#5c3d00";
-    ctx.font = "900 30px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("!", pos.x, pos.y - 47);
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    const frac = Math.max(0, state.biteTimer / (state.pending ? state.pending.biteWindow : 1));
-    ctx.arc(pos.x, pos.y - 58, 28, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-function drawAimAndPower(ctx, state) {
-  if (state.phase !== "aim" && state.phase !== "charge") return;
-  const power = state.phase === "charge" ? state.chargePower : state.aimPower;
-  const target = castTargetForPower(power);
-  // dotted arc preview
-  ctx.fillStyle = "rgba(255,255,255,0.9)";
-  for (let i = 1; i <= 14; i++) {
-    const t = i / 15;
-    const x = lerp(ROD_TIP.x, target.x, t);
-    const y = lerp(ROD_TIP.y, target.y, t) - Math.sin(t * Math.PI) * (70 + power * 90);
-    ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.strokeStyle = "#ffd94d";
-  ctx.lineWidth = 3.4;
-  ctx.beginPath(); ctx.ellipse(target.x, target.y, 30, 9, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "800 16px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(depthZoneLabel(depthZoneForPower(power)), target.x, target.y - 18);
-
-  // power meter, bottom-left of the scene
-  const mx = 26, my = 612, mw = 300, mh = 24;
-  ctx.fillStyle = "rgba(8,32,48,0.72)";
-  roundRect(ctx, mx - 10, my - 34, mw + 20, mh + 52, 12); ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "800 16px system-ui, sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText(state.phase === "charge" ? "CAST POWER — release!" : "Hold SPACE / mouse to charge cast", mx, my - 12);
-  ctx.fillStyle = "rgba(255,255,255,0.25)";
-  roundRect(ctx, mx, my, mw, mh, 8); ctx.fill();
-  const grad = ctx.createLinearGradient(mx, 0, mx + mw, 0);
-  grad.addColorStop(0, "#7fd08a"); grad.addColorStop(0.55, "#ffd94d"); grad.addColorStop(1, "#e0453a");
-  ctx.fillStyle = grad;
-  if (power > 0.01) { roundRect(ctx, mx, my, mw * power, mh, 8); ctx.fill(); }
-  ctx.fillStyle = "rgba(255,255,255,0.85)";
-  ctx.font = "700 13px system-ui, sans-serif";
-  for (const [p, label] of [[0.18, "NEAR"], [0.54, "MID"], [0.86, "FAR"]]) {
-    ctx.textAlign = "center";
-    ctx.fillText(label, mx + mw * p, my + mh + 16);
-  }
-}
-
-export function roundRect(ctx, x, y, w, h, r) {
+TL.roundRect = function (ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -482,242 +46,766 @@ export function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
-}
+};
 
-function drawTensionMeter(ctx, state) {
-  if (state.phase !== "fight" || !state.fight) return;
-  const fight = state.fight;
-  const mx = 180, my = 656, mw = 500, mh = 28;
-  ctx.fillStyle = "rgba(8,32,48,0.78)";
-  roundRect(ctx, mx - 14, my - 46, mw + 28, mh + 74, 14); ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "900 19px system-ui, sans-serif";
-  ctx.textAlign = "left";
-  const warn = fight.surgePhase === "warn";
-  const surging = fight.surgePhase === "surge";
-  ctx.fillText(
-    surging ? "SURGE! Ease off the reel!" :
-    warn ? "It flashes — surge coming, get ready to ease off" :
-    state.reeling ? "Reeling… watch the green" : "Giving line… tension falling",
-    mx, my - 22);
-  // track with zones
-  const zone = greenZone(state);
-  const snap = snapThreshold(state);
-  const xFor = (v) => mx + (Math.min(112, v) / 112) * mw;
-  ctx.fillStyle = "#5b7d94";
-  roundRect(ctx, mx, my, mw, mh, 9); ctx.fill();
-  ctx.fillStyle = "#57c96b";
-  ctx.fillRect(xFor(zone.low), my, xFor(zone.high) - xFor(zone.low), mh);
-  ctx.fillStyle = "#e8b64c";
-  ctx.fillRect(xFor(zone.high), my, xFor(snap) - xFor(zone.high), mh);
-  ctx.fillStyle = "#e0453a";
-  ctx.fillRect(xFor(snap), my, xFor(112) - xFor(snap), mh);
-  ctx.fillStyle = "rgba(255,255,255,0.9)";
-  ctx.font = "800 13px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("SLACK", xFor(zone.low / 2), my + 20);
-  ctx.fillText("GREEN — reel here", xFor((zone.low + zone.high) / 2), my + 20);
-  ctx.fillText("SNAP!", xFor((snap + 112) / 2), my + 20);
-  // needle
-  const nx = xFor(fight.tension);
-  ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "#10222e";
-  ctx.lineWidth = 2;
+function drawSky(ctx, state, t) {
+  const sky = skyAt(state.dayT);
+  const grad = ctx.createLinearGradient(0, 0, 0, TL.WATER_Y);
+  grad.addColorStop(0, sky.top);
+  grad.addColorStop(0.55, sky.mid);
+  grad.addColorStop(1, sky.horizon);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, TL.SCENE_W, TL.WATER_Y + 2);
+  // Stars fade in at dawn and dusk.
+  const starAlpha = TL.clamp(Math.abs(state.dayT - 0.5) * 2 - 0.55, 0, 0.8);
+  if (starAlpha > 0.02) {
+    const rng = TL.mulberry32(42);
+    ctx.fillStyle = "#ffffff";
+    for (let i = 0; i < 70; i++) {
+      ctx.globalAlpha = starAlpha * (0.4 + rng() * 0.6);
+      ctx.fillRect(rng() * TL.SCENE_W, rng() * 240, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Sun arcs dawn -> dusk; moon takes over late.
+  const sunX = TL.lerp(110, 770, state.dayT);
+  const sunY = 400 - Math.sin(state.dayT * Math.PI) * 300;
+  const glow = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 130);
+  glow.addColorStop(0, sky.sun);
+  glow.addColorStop(0.25, "rgba(255,190,110,0.45)");
+  glow.addColorStop(1, "rgba(255,190,110,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(sunX - 140, sunY - 140, 280, 280);
+  ctx.fillStyle = sky.sun;
   ctx.beginPath();
-  ctx.moveTo(nx, my - 3); ctx.lineTo(nx - 8, my - 15); ctx.lineTo(nx + 8, my - 15);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.fillRect(nx - 2.5, my - 6, 5, mh + 12);
-  // distance + stamina readouts
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "800 15px system-ui, sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText("Distance " + Math.max(0, Math.round(fight.distance)) + " m", mx, my + mh + 22);
-  ctx.textAlign = "right";
-  const stamFrac = fight.stamina / fight.maxStamina;
-  ctx.fillText("Fish stamina " + Math.round(stamFrac * 100) + "%", mx + mw, my + mh + 22);
-  ctx.fillStyle = "rgba(255,255,255,0.25)";
-  ctx.fillRect(mx + mw * 0.36, my + mh + 12, mw * 0.28, 9);
-  ctx.fillStyle = "#ffd94d";
-  ctx.fillRect(mx + mw * 0.36, my + mh + 12, mw * 0.28 * stamFrac, 9);
+  ctx.arc(sunX, sunY, 30, 0, Math.PI * 2);
+  ctx.fill();
+  if (state.dayT > 0.82) {
+    ctx.fillStyle = "#f4f1de";
+    ctx.beginPath();
+    ctx.arc(790, 74, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = sky.top;
+    ctx.beginPath();
+    ctx.arc(800, 68, 14, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Drifting clouds.
+  ctx.fillStyle = "rgba(255,255,255,0.5)";
+  for (let i = 0; i < 5; i++) {
+    const cx = ((i * 210 + t * (4 + i)) % 1020) - 70;
+    const cy = 56 + i * 34;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 58, 15, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 36, cy + 5, 42, 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx - 38, cy + 6, 38, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Harbor hills + crane silhouettes.
+  ctx.fillStyle = "rgba(24,32,58,0.75)";
+  ctx.beginPath();
+  ctx.moveTo(0, TL.WATER_Y);
+  ctx.quadraticCurveTo(180, 356, 360, 428);
+  ctx.quadraticCurveTo(540, 380, 700, 432);
+  ctx.quadraticCurveTo(800, 404, TL.SCENE_W, 440);
+  ctx.lineTo(TL.SCENE_W, TL.WATER_Y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(24,32,58,0.85)";
+  ctx.lineWidth = 5;
+  [618, 700].forEach(function (cx) {
+    ctx.beginPath();
+    ctx.moveTo(cx, 452);
+    ctx.lineTo(cx, 372);
+    ctx.lineTo(cx + 66, 372);
+    ctx.moveTo(cx + 52, 372);
+    ctx.lineTo(cx + 52, 404);
+    ctx.stroke();
+  });
+  // Lighthouse on the point.
+  ctx.fillStyle = "rgba(20,26,48,0.9)";
+  ctx.fillRect(52, 372, 20, 84);
+  ctx.fillStyle = "#e8e2d0";
+  ctx.fillRect(52, 392, 20, 12);
+  ctx.fillRect(52, 420, 20, 12);
+  const lampGlow = ctx.createRadialGradient(62, 364, 2, 62, 364, 44);
+  lampGlow.addColorStop(0, "rgba(255,240,180,0.9)");
+  lampGlow.addColorStop(1, "rgba(255,240,180,0)");
+  ctx.fillStyle = lampGlow;
+  ctx.fillRect(14, 316, 96, 96);
+  ctx.fillStyle = "#fff3b0";
+  ctx.beginPath();
+  ctx.arc(62, 364, 6, 0, Math.PI * 2);
+  ctx.fill();
 }
 
-function drawParticles(ctx, state) {
-  for (const p of state.particles) {
-    ctx.globalAlpha = Math.max(0, 1 - p.age / p.life);
-    ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+function drawWater(ctx, state, t) {
+  const spot = TL.SPOTS[state.spot];
+  const duskMix = TL.clamp((state.dayT - 0.62) / 0.38, 0, 1);
+  const grad = ctx.createLinearGradient(0, TL.WATER_Y, 0, 720);
+  grad.addColorStop(0, mixHex(spot.waterTop, "#2a3560", duskMix * 0.55));
+  grad.addColorStop(1, mixHex(spot.waterDeep, "#0c1430", duskMix * 0.6));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, TL.WATER_Y, TL.SCENE_W, 720 - TL.WATER_Y);
+  // Sun glitter column.
+  const sunX = TL.lerp(110, 770, state.dayT);
+  ctx.fillStyle = "rgba(255,205,130,0.35)";
+  const rng = TL.mulberry32(9);
+  for (let i = 0; i < 42; i++) {
+    const y = TL.WATER_Y + 8 + rng() * 220;
+    const spread = 14 + (y - TL.WATER_Y) * 0.32;
+    const x = sunX + (rng() - 0.5) * spread * 2 + Math.sin(t * 2 + i) * 4;
+    ctx.globalAlpha = 0.12 + rng() * 0.3;
+    ctx.fillRect(x, y, 12 + rng() * 26, 2.5);
   }
   ctx.globalAlpha = 1;
-  if (state.weatherId === "drizzle") {
-    ctx.strokeStyle = "rgba(210,235,250,0.55)";
-    ctx.lineWidth = 1.8;
+  // Layered wave strokes.
+  for (let row = 0; row < 7; row++) {
+    const y = TL.WATER_Y + 16 + row * 34;
+    ctx.strokeStyle = "rgba(255,255,255," + (0.16 - row * 0.015) + ")";
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    for (let i = 0; i < 70; i++) {
-      const rx = (i * 97 + state.timeMs / 3.2) % SCENE_W;
-      const ry = (i * 61 + state.timeMs / 1.9) % 720;
+    for (let x = 0; x <= TL.SCENE_W; x += 16) {
+      const yy = y + Math.sin(x * 0.02 + t * (1.4 + row * 0.22) + row * 2) * 3.2;
+      if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+  // Shallows sandbar / channel depth buoys.
+  if (state.spot === 0) {
+    ctx.fillStyle = "rgba(232,214,160,0.35)";
+    ctx.beginPath();
+    ctx.ellipse(620, 668, 300, 44, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (state.spot === 2) {
+    [470, 640, 790].forEach(function (bx, i) {
+      const by = TL.WATER_Y + 26 + Math.sin(t * 2 + i * 2) * 3;
+      ctx.fillStyle = "#d8544a";
+      ctx.beginPath();
+      ctx.moveTo(bx - 9, by);
+      ctx.lineTo(bx + 9, by);
+      ctx.lineTo(bx, by - 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(bx - 6, by - 8, 12, 4);
+    });
+  }
+  if (state.spot === 1) {
+    // Reedbed fringe on the right bank.
+    for (let i = 0; i < 26; i++) {
+      const rx = 700 + (i % 13) * 14 + Math.sin(i * 7) * 4;
+      const rh = 90 + ((i * 37) % 70);
+      const sway = Math.sin(t * 1.6 + i) * 5;
+      ctx.strokeStyle = i % 3 ? "#2e6b46" : "#3f8a58";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(rx, 640);
+      ctx.quadraticCurveTo(rx + sway * 0.4, 640 - rh * 0.6, rx + sway, 640 - rh);
+      ctx.stroke();
+      ctx.fillStyle = "#7a5a34";
+      ctx.fillRect(rx + sway - 3, 640 - rh - 16, 6, 20);
+    }
+  }
+}
+
+function drawLantern(ctx, x, y, lit, t, seed) {
+  ctx.strokeStyle = "#2a2118";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y - 86);
+  ctx.lineTo(x + 22, y - 86);
+  ctx.stroke();
+  const flicker = 0.9 + Math.sin(t * 9 + seed * 3) * 0.1;
+  if (lit > 0.05) {
+    const glow = ctx.createRadialGradient(x + 22, y - 72, 2, x + 22, y - 72, 64 * flicker);
+    glow.addColorStop(0, "rgba(255,214,120," + 0.85 * lit + ")");
+    glow.addColorStop(1, "rgba(255,170,60,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 46, y - 140, 140, 140);
+    // Reflection shimmer under the lamp.
+    ctx.fillStyle = "rgba(255,190,90," + 0.28 * lit + ")";
+    for (let i = 0; i < 5; i++) {
+      const ry = TL.WATER_Y + 14 + i * 26;
+      ctx.fillRect(x + 8 + Math.sin(t * 3 + i * 2 + seed) * 6, ry, 30 - i * 3, 3);
+    }
+  }
+  ctx.fillStyle = "#3a2c1c";
+  ctx.fillRect(x + 13, y - 84, 18, 24);
+  ctx.fillStyle = lit > 0.05 ? "#ffd678" : "#8a7a5c";
+  ctx.fillRect(x + 16, y - 80, 12, 16);
+}
+
+function drawPierAndAnglers(ctx, state, t) {
+  const lit = TL.clamp((state.dayT - 0.55) / 0.4, 0.12, 1) * (state.spot === 3 ? 1 : 0.75);
+  // Main pier (left), deck + posts + planks.
+  ctx.fillStyle = "#5a4230";
+  ctx.fillRect(0, TL.DECK_Y, 330, 16);
+  ctx.fillStyle = "#6e5238";
+  for (let x = 4; x < 330; x += 34) ctx.fillRect(x, TL.DECK_Y, 28, 5);
+  ctx.fillStyle = "#42301f";
+  [26, 120, 214, 304].forEach(function (px) { ctx.fillRect(px, TL.DECK_Y + 14, 13, 150); });
+  // Crates, barrel, tackle box.
+  ctx.fillStyle = "#7a5c38";
+  ctx.fillRect(38, TL.DECK_Y - 34, 40, 34);
+  ctx.strokeStyle = "#543d22";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(38, TL.DECK_Y - 34, 40, 34);
+  ctx.beginPath();
+  ctx.moveTo(38, TL.DECK_Y - 34);
+  ctx.lineTo(78, TL.DECK_Y);
+  ctx.moveTo(78, TL.DECK_Y - 34);
+  ctx.lineTo(38, TL.DECK_Y);
+  ctx.stroke();
+  ctx.fillStyle = "#8a4a3a";
+  ctx.fillRect(92, TL.DECK_Y - 30, 26, 30);
+  ctx.fillStyle = "#2e6b7a";
+  ctx.fillRect(140, TL.DECK_Y - 18, 34, 18);
+  drawLantern(ctx, 300, TL.DECK_Y, lit, t, 1);
+  if (state.spot === 3) {
+    drawLantern(ctx, 196, TL.DECK_Y, lit, t, 2);
+    drawLantern(ctx, 84, TL.DECK_Y, lit, t, 3);
+  }
+  // Far pier with rival Marla.
+  ctx.fillStyle = "#4c3826";
+  ctx.fillRect(796, TL.DECK_Y + 8, 84, 12);
+  ctx.fillRect(812, TL.DECK_Y + 18, 10, 120);
+  ctx.fillRect(856, TL.DECK_Y + 18, 10, 120);
+  drawLantern(ctx, 806, TL.DECK_Y + 8, lit, t, 4);
+  drawAngler(ctx, 848, TL.DECK_Y + 8, -1, "#8c3f6e", t + 2, 0.72);
+  ctx.fillStyle = "rgba(10,16,30,0.72)";
+  TL.roundRect(ctx, 792, TL.DECK_Y - 96, 82, 22, 6);
+  ctx.fill();
+  ctx.fillStyle = "#ffd9e8";
+  ctx.font = "bold 13px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("MARLA", 833, TL.DECK_Y - 81);
+  // You.
+  drawAngler(ctx, 222, TL.DECK_Y, 1, "#1f6f7a", t, 1);
+}
+
+function drawAngler(ctx, x, deckY, dir, jacket, t, scale) {
+  ctx.save();
+  ctx.translate(x, deckY);
+  ctx.scale(dir * scale, scale);
+  const bob = Math.sin(t * 2) * 1.6;
+  // Legs + boots.
+  ctx.strokeStyle = "#26303e";
+  ctx.lineWidth = 9;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, -44);
+  ctx.lineTo(-9, -2);
+  ctx.moveTo(2, -44);
+  ctx.lineTo(13, -2);
+  ctx.stroke();
+  // Torso jacket.
+  ctx.fillStyle = jacket;
+  TL.roundRect(ctx, -13, -88 + bob, 28, 48, 9);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.18)";
+  ctx.fillRect(-13, -62 + bob, 28, 6);
+  // Head + cap.
+  ctx.fillStyle = "#e8b48c";
+  ctx.beginPath();
+  ctx.arc(3, -100 + bob, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#f2a65a";
+  ctx.beginPath();
+  ctx.arc(3, -104 + bob, 12.5, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(3, -106 + bob, 20, 5);
+  // Arm reaching to the rod handle.
+  ctx.strokeStyle = jacket;
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(8, -78 + bob);
+  ctx.lineTo(30, -64 + bob);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Rod geometry shared by scene + line drawing. The rod bends harder as
+// tension climbs, which is the fight's most readable signal.
+TL.rodTip = function (state, t) {
+  const handX = 252;
+  const handY = TL.DECK_Y - 64;
+  let angle = -0.82 + Math.sin(t * 1.8) * 0.03;
+  if (state.mode === "power") angle = -0.82 + Math.sin(state.powerT * 5.2) * 0.38;
+  if (state.mode === "cast") angle = -0.35;
+  if (state.mode === "fight") angle = -0.95 + (state.tension / 100) * 0.42;
+  if (state.mode === "landed") angle = -1.15;
+  const len = 196;
+  return {
+    handX: handX, handY: handY,
+    x: handX + Math.cos(angle) * len,
+    y: handY + Math.sin(angle) * len,
+    angle: angle,
+  };
+};
+
+function drawRodAndLine(ctx, state, t) {
+  const rod = TL.rodTip(state, t);
+  // Rod blank with a bend curve.
+  const bend = state.mode === "fight" ? state.tension / 100 : 0.12;
+  const midX = (rod.handX + rod.x) / 2;
+  const midY = (rod.handY + rod.y) / 2 - 14 + bend * 34;
+  ctx.strokeStyle = "#3a2c1c";
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(rod.handX - 26, rod.handY + 16);
+  ctx.lineTo(rod.handX, rod.handY);
+  ctx.stroke();
+  ctx.strokeStyle = "#2e2013";
+  ctx.lineWidth = 4.4;
+  ctx.beginPath();
+  ctx.moveTo(rod.handX, rod.handY);
+  ctx.quadraticCurveTo(midX, midY, rod.x, rod.y);
+  ctx.stroke();
+  // Reel.
+  ctx.fillStyle = "#c9d2dc";
+  ctx.beginPath();
+  ctx.arc(rod.handX + 4, rod.handY + 12, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#5d6570";
+  ctx.beginPath();
+  ctx.arc(rod.handX + 4, rod.handY + 12, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Line to bobber / hooked fish.
+  let target = null;
+  if (state.mode === "cast" || state.mode === "wait" || state.mode === "bite") {
+    target = { x: state.bobber.x, y: state.bobber.y };
+  } else if (state.mode === "fight" && state.fightFish) {
+    target = { x: state.fightFish.x - state.fightFish.len * 0.44, y: state.fightFish.y - 6 };
+  }
+  if (!target) return;
+  const tension = state.mode === "fight" ? state.tension / 100 : 0.25;
+  const sag = (1 - tension) * 46;
+  const vib = tension > 0.72 ? Math.sin(t * 46) * 2.2 : 0;
+  ctx.strokeStyle = tension > 0.8 ? "rgba(255,120,90,0.95)" : "rgba(240,248,255,0.9)";
+  ctx.lineWidth = tension > 0.6 ? 2.2 : 1.6;
+  ctx.beginPath();
+  ctx.moveTo(rod.x, rod.y);
+  ctx.quadraticCurveTo((rod.x + target.x) / 2, (rod.y + target.y) / 2 + sag + vib, target.x, target.y);
+  ctx.stroke();
+}
+
+function drawBobberAndShadows(ctx, state, t) {
+  // Fish shadows cruising under the surface, gathering near the bobber.
+  state.shadows.forEach(function (sh) {
+    TL.drawFish(ctx, sh.species, sh.x, sh.y, sh.len, sh.dir, t + sh.seed, { silhouette: true, alpha: 0.8 });
+  });
+  if (state.mode !== "cast" && state.mode !== "wait" && state.mode !== "bite") return;
+  const b = state.bobber;
+  // Depth ring where the cast landed.
+  if (state.mode === "wait" || state.mode === "bite") {
+    const ringR = 30 + Math.sin(t * 3) * 5;
+    ctx.strokeStyle = state.castQuality > 0.6 ? "rgba(120,255,170,0.8)" : "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(b.x, TL.WATER_Y + 12, ringR, ringR * 0.3, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    if (state.castQuality > 0.6 && state.mode === "wait") {
+      ctx.fillStyle = "rgba(120,255,170,0.95)";
+      ctx.font = "bold 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("DEEP RING +ODDS", b.x, TL.WATER_Y + 52);
+    }
+  }
+  // Bobber body, dipping on nibbles and plunging on the real bite.
+  const dip = state.mode === "bite" ? 15 : (state.nibbleDip || 0);
+  const by = b.y + Math.sin(t * 3.2) * 2.4 + dip;
+  ctx.fillStyle = "#e8e2d0";
+  ctx.beginPath();
+  ctx.arc(b.x, by, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#d83a34";
+  ctx.beginPath();
+  ctx.arc(b.x, by, 9, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(10,20,30,0.5)";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(b.x, by, 9, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = "#3a2c1c";
+  ctx.beginPath();
+  ctx.moveTo(b.x, by - 9);
+  ctx.lineTo(b.x, by - 20);
+  ctx.stroke();
+  if (state.mode === "bite") {
+    const remain = TL.clamp(state.biteRemain / state.biteWindow, 0, 1);
+    ctx.strokeStyle = "#ffd23e";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(b.x, TL.WATER_Y + 12, 26 + remain * 74, (26 + remain * 74) * 0.32, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // BITE marker.
+    const pulse = 1 + Math.sin(t * 14) * 0.08;
+    ctx.save();
+    ctx.translate(b.x, by - 74);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = "#d83a34";
+    TL.roundRect(ctx, -62, -24, 124, 42, 10);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-10, 18);
+    ctx.lineTo(10, 18);
+    ctx.lineTo(0, 34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 26px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("BITE!", 0, 7);
+    ctx.restore();
+    ctx.font = "900 18px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "rgba(10,16,30,0.85)";
+    ctx.strokeText("STRIKE — press SPACE now!", b.x, by - 118);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText("STRIKE — press SPACE now!", b.x, by - 118);
+  } else if (state.mode === "wait" && state.nibbleDip > 2) {
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("nibble… wait for the plunge", b.x, by - 44);
+  }
+}
+
+function drawParticlesAndRain(ctx, state, t) {
+  state.particles.forEach(function (p) {
+    ctx.globalAlpha = TL.clamp(p.life / p.maxLife, 0, 1);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  if (state.weather === "drizzle") {
+    ctx.strokeStyle = "rgba(190,220,245,0.55)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    const rng = TL.mulberry32(77);
+    for (let i = 0; i < 90; i++) {
+      const rx = (rng() * 940 + t * 130) % 900 - 10;
+      const ry = (rng() * 760 + t * 520) % 730;
       ctx.moveTo(rx, ry);
       ctx.lineTo(rx - 5, ry + 15);
     }
     ctx.stroke();
+    // Rain rings on the water.
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    for (let i = 0; i < 12; i++) {
+      const rx = (i * 173 + Math.floor(t * 2) * 61) % TL.SCENE_W;
+      const ry = TL.WATER_Y + 20 + ((i * 97) % 200);
+      const rr = 4 + ((t * 26 + i * 7) % 14);
+      ctx.beginPath();
+      ctx.ellipse(rx, ry, rr, rr * 0.32, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 }
 
-// Hooked-fish identity card: name, rarity badge, weight and worth stay
-// on screen for the whole fight so you know exactly what is at stake.
-function drawFightHeader(ctx, state) {
-  if (state.phase !== "fight" || !state.fight) return;
-  const fight = state.fight;
-  const rarity = fight.species.rarity;
-  ctx.fillStyle = "rgba(8,32,48,0.78)";
-  roundRect(ctx, 18, 84, 356, 72, 14); ctx.fill();
-  ctx.strokeStyle = rarityColor(rarity);
-  ctx.lineWidth = rarity >= 3 ? 3.4 : 2.2;
-  if (rarity >= 3) { ctx.shadowColor = rarityColor(rarity); ctx.shadowBlur = 16; }
-  roundRect(ctx, 18, 84, 356, 72, 14); ctx.stroke();
-  ctx.shadowBlur = 0;
+function drawSceneChip(ctx, state) {
+  const spot = TL.SPOTS[state.spot];
+  const phase = TL.PHASES[TL.phaseOf(state.dayT)];
+  ctx.fillStyle = "rgba(10,16,30,0.66)";
+  TL.roundRect(ctx, 16, 14, 392, 54, 10);
+  ctx.fill();
   ctx.textAlign = "left";
   ctx.fillStyle = "#ffffff";
-  ctx.font = "900 24px system-ui, sans-serif";
-  ctx.fillText(fight.species.name, 36, 116);
-  drawRarityBadge(ctx, 36, 138, rarity, 14, "left");
-  ctx.fillStyle = "#d7ecf7";
-  ctx.font = "800 15.5px system-ui, sans-serif";
-  ctx.textAlign = "right";
-  ctx.fillText(fight.weightKg.toFixed(1) + " kg · " + fight.value + " coins", 358, 143);
+  ctx.font = "900 21px system-ui, sans-serif";
+  ctx.fillText(spot.name.toUpperCase() + "  ·  " + phase.name + " " + phase.clock, 30, 39);
+  ctx.fillStyle = "#bcd2e8";
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.fillText(spot.tag + (state.weather === "drizzle" ? "  ·  drizzle +Epic odds" : "  ·  clear"), 30, 59);
 }
 
-function drawBannerAndPrompt(ctx, state) {
-  if (state.banner && state.banner.t > 0) {
-    const b = state.banner;
-    const big = b.rarity !== undefined && b.rarity >= 3;
-    const age = b.total !== undefined ? b.total - b.t : 1;
-    const scale = age < 0.22 ? 1 + (0.22 - age) * (big ? 0.55 : 0.4) : 1;
-    ctx.save();
-    ctx.translate(SCENE_W / 2, big ? 138 : 128);
-    ctx.scale(scale, scale);
-    ctx.font = "900 " + (big ? 40 : 34) + "px system-ui, sans-serif";
-    const titleW = ctx.measureText(b.title).width;
-    ctx.font = "800 21px system-ui, sans-serif";
-    const subW = ctx.measureText(b.sub).width;
-    const cardW = Math.min(830, Math.max(560, Math.max(titleW, subW) + 72));
-    const cardH = big ? 138 : 104;
-    if (big) { ctx.shadowColor = b.color || "#ffd94d"; ctx.shadowBlur = 30; }
-    ctx.fillStyle = "rgba(8,32,48,0.86)";
-    roundRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 18); ctx.fill();
-    ctx.strokeStyle = b.color || "#ffd94d";
-    ctx.lineWidth = big ? 4.4 : 3.4;
-    roundRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 18); ctx.stroke();
-    ctx.shadowBlur = 0;
-    if (b.rarity !== undefined) {
-      drawRarityBadge(ctx, 0, -cardH / 2 + 26, b.rarity, big ? 17 : 14, "center");
-    }
-    const titleY = b.rarity !== undefined ? (big ? 22 : 16) : -6;
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "900 " + Math.min(big ? 40 : 34, (big ? 40 : 34) * (cardW - 60) / Math.max(1, titleW)) + "px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(b.title, 0, titleY);
-    ctx.fillStyle = b.color || "#ffd94d";
-    ctx.font = "800 " + Math.min(21, 21 * (cardW - 60) / Math.max(1, subW)) + "px system-ui, sans-serif";
-    ctx.fillText(b.sub, 0, titleY + 36);
-    ctx.restore();
-  }
-  if (state.prompt && state.phase !== "fight") {
-    ctx.font = "800 19px system-ui, sans-serif";
-    const w = ctx.measureText(state.prompt).width + 44;
-    ctx.fillStyle = "rgba(8,32,48,0.72)";
-    roundRect(ctx, SCENE_W / 2 - w / 2, 664, w, 40, 20); ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.textAlign = "center";
-    ctx.fillText(state.prompt, SCENE_W / 2, 690);
-  }
-  // spot + phase chip, top-left of scene
-  ctx.fillStyle = "rgba(8,32,48,0.66)";
-  roundRect(ctx, 18, 16, 330, 58, 13); ctx.fill();
+function drawPowerMeter(ctx, state) {
+  if (state.mode !== "power") return;
+  const x = 230;
+  const y = 636;
+  const w = 420;
+  ctx.fillStyle = "rgba(10,16,30,0.78)";
+  TL.roundRect(ctx, x - 18, y - 44, w + 36, 86, 12);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 17px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("CAST POWER — SPACE to lock the deep ring", x + w / 2, y - 18);
+  ctx.fillStyle = "#26344a";
+  TL.roundRect(ctx, x, y, w, 22, 8);
+  ctx.fill();
+  const sweet = TL.sweetZone(state);
+  ctx.fillStyle = "rgba(87,196,106,0.85)";
+  ctx.fillRect(x + sweet[0] * w, y, (sweet[1] - sweet[0]) * w, 22);
+  ctx.fillStyle = "#ffd23e";
+  ctx.fillRect(x + state.power * w - 4, y - 5, 8, 32);
+  ctx.fillStyle = "#bcd2e8";
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.fillText("short cast = shallow commons        deep ring = rare water", x + w / 2, y + 40);
+}
+
+function drawFightMeters(ctx, state, t) {
+  if (state.mode !== "fight" || !state.current) return;
+  const rarity = TL.RARITIES[state.current.species.tier];
+  // Species badge top-center: what is on the line.
+  ctx.fillStyle = "rgba(10,16,30,0.78)";
+  TL.roundRect(ctx, 252, 78, 376, 58, 12);
+  ctx.fill();
+  ctx.fillStyle = rarity.color;
+  TL.roundRect(ctx, 252, 78, 376, 10, 5);
+  ctx.fill();
+  ctx.textAlign = "center";
   ctx.fillStyle = "#ffffff";
   ctx.font = "900 23px system-ui, sans-serif";
+  const stars = "★".repeat(rarity.stars);
+  ctx.fillText(rarity.name.toUpperCase() + " " + stars + "  " + state.current.species.name, 440, 116);
+  // Surge warning.
+  if (state.surgeState === "telegraph" || state.surgeState === "surge") {
+    const flash = Math.sin(t * 16) > -0.2;
+    ctx.fillStyle = flash ? "#d83a34" : "#8c1f1a";
+    TL.roundRect(ctx, 272, 146, 336, 40, 10);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 21px system-ui, sans-serif";
+    ctx.fillText(state.surgeState === "telegraph" ? "SURGE INCOMING — RELEASE!" : "SURGE! GIVE LINE!", 440, 173);
+  }
+  // Tension + distance meters, big and readable.
+  const x = 190;
+  const w = 500;
+  ctx.fillStyle = "rgba(10,16,30,0.82)";
+  TL.roundRect(ctx, x - 18, 596, w + 36, 108, 14);
+  ctx.fill();
   ctx.textAlign = "left";
-  ctx.fillText(spotById(state.spotId).name, 34, 43);
-  ctx.fillStyle = "#bfe0f2";
-  ctx.font = "700 16px system-ui, sans-serif";
-  ctx.fillText(dayPhaseName(state.clockMin) + " · " + weatherById(state.weatherId).name +
-    " · " + spotById(state.spotId).depthLabel, 34, 65);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 16px system-ui, sans-serif";
+  ctx.fillText("LINE TENSION", x, 622);
+  ctx.textAlign = "right";
+  ctx.fillStyle = state.tension > 80 ? "#ff7a5c" : "#bcd2e8";
+  ctx.fillText(Math.round(state.tension) + "%" + (state.tension > 80 ? "  SNAP RISK!" : ""), x + w, 622);
+  const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+  grad.addColorStop(0, "#57c46a");
+  grad.addColorStop(0.55, "#ffd23e");
+  grad.addColorStop(0.82, "#f2762e");
+  grad.addColorStop(1, "#d83a34");
+  ctx.fillStyle = "#26344a";
+  TL.roundRect(ctx, x, 630, w, 20, 8);
+  ctx.fill();
+  ctx.save();
+  TL.roundRect(ctx, x, 630, w, 20, 8);
+  ctx.clip();
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, 630, (state.tension / 100) * w, 20);
+  ctx.restore();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x + (state.tension / 100) * w - 3, 626, 6, 28);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 14px system-ui, sans-serif";
+  ctx.fillText("FISH TO PIER", x, 674);
+  ctx.fillStyle = "#26344a";
+  TL.roundRect(ctx, x + 118, 662, w - 118, 14, 7);
+  ctx.fill();
+  ctx.fillStyle = rarity.color;
+  TL.roundRect(ctx, x + 118, 662, (1 - state.distance / 100) * (w - 118), 14, 7);
+  ctx.fill();
+  ctx.fillStyle = "#bcd2e8";
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.fillText(state.holding ? "REELING…" : "hold SPACE to reel · release on surge", x, 694);
 }
 
-export function drawScene(ctx, state) {
-  drawSkyAndHills(ctx, state);
-  drawWater(ctx, state);
-
-  // ambient fish shadows under the surface
-  for (const shadow of state.shadows) {
-    drawFish(ctx, shadow.species, shadow.x, shadow.y, shadow.len,
-      shadow.angle, { shadow: true, wagPhase: shadow.wag, alpha: 0.75 });
-  }
-
-  drawSpotDecor(ctx, state);
-
-  // hooked fish, big and visible on the line
-  if (state.phase === "fight" && state.fight) {
-    const pos = fightFishPosition(state);
-    const len = fishLengthForWeight(state.fight.species, state.fight.weightKg);
-    const angle = Math.PI + Math.sin(state.timeMs / 260) * 0.16 +
-      (state.fight.surgePhase === "surge" ? -0.22 : 0);
-    // splash crown where it breaks the surface
-    ctx.strokeStyle = "rgba(255,255,255,0.85)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(pos.x, pos.surfaceY + 4, len * 0.52, 11, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    drawFish(ctx, state.fight.species, pos.x, pos.y, len, angle, {
-      wagPhase: state.fight.fishWag, flash: state.fight.flash * 0.32, timeMs: state.timeMs,
-      glow: state.fight.species.rarity >= 3 ? rarityColor(state.fight.species.rarity) : null,
-    });
-  }
-
-  // landed fish flopping on the pier — the catch you can see land.
-  // Epic-and-up lands in a halo of its tier colour with rising sparkles.
-  if (state.phase === "landed" && state.landed) {
-    const flop = Math.abs(Math.sin(state.timeMs / 130)) * 16;
-    const len = fishLengthForWeight(state.landed.species, state.landed.weightKg);
-    const rarity = state.landed.species.rarity;
-    if (rarity >= 3) {
-      const pulse = 0.75 + 0.25 * Math.sin(state.timeMs / 220);
-      ctx.strokeStyle = rarityColor(rarity);
-      ctx.globalAlpha = 0.75 * pulse;
-      ctx.lineWidth = 4;
+function drawLandedBanner(ctx, state, t) {
+  if (state.mode !== "landed" || !state.lastCatch) return;
+  const c = state.lastCatch;
+  const rarity = TL.RARITIES[c.species.tier];
+  ctx.fillStyle = "rgba(8,12,26,0.42)";
+  ctx.fillRect(0, 0, TL.SCENE_W, 720);
+  const bobY = Math.sin(t * 2.4) * 6;
+  const len = Math.min(384, 236 + c.species.tier * 30);
+  TL.drawFish(ctx, c.species, 440, 268 + bobY, len, 1, t, { halo: true, rotate: Math.sin(t * 2) * 0.04 });
+  // Sparkles for Epic and up.
+  if (c.species.tier >= 3) {
+    ctx.fillStyle = rarity.color;
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + t * 0.8;
+      const r = len * (0.55 + 0.12 * Math.sin(t * 3 + i));
+      ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 5 + i * 2);
       ctx.beginPath();
-      ctx.ellipse(336, PIER_Y - 34 - flop, len * 0.72, len * 0.34, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = rarityColor(rarity);
-      for (let i = 0; i < 14; i++) {
-        const rise = ((state.timeMs / 14 + i * 47) % 130);
-        const sx = 336 + Math.sin(i * 2.4) * len * 0.55;
-        const sy = PIER_Y - 16 - rise;
-        const sr = 2.2 + (i % 3);
-        ctx.globalAlpha = Math.max(0, 1 - rise / 130);
-        ctx.beginPath();
-        ctx.moveTo(sx, sy - sr * 2);
-        ctx.lineTo(sx + sr, sy);
-        ctx.lineTo(sx, sy + sr * 2);
-        ctx.lineTo(sx - sr, sy);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
+      ctx.arc(440 + Math.cos(a) * r, 268 + bobY + Math.sin(a) * r * 0.55, 3.4, 0, Math.PI * 2);
+      ctx.fill();
     }
-    drawFish(ctx, state.landed.species, 336, PIER_Y - 30 - flop, len,
-      Math.sin(state.timeMs / 130) * 0.28, {
-        wagPhase: state.timeMs / 60, timeMs: state.timeMs,
-        glow: rarity >= 3 ? rarityColor(rarity) : null,
-      });
+    ctx.globalAlpha = 1;
   }
-
-  const grip = drawPierAndFisher(ctx, state);
-  drawRodAndLine(ctx, state, grip);
-  drawBobberAndRipples(ctx, state);
-  drawAimAndPower(ctx, state);
-  drawParticles(ctx, state);
-  drawTensionMeter(ctx, state);
-  drawFightHeader(ctx, state);
-  drawBannerAndPrompt(ctx, state);
+  ctx.fillStyle = "rgba(10,16,30,0.92)";
+  TL.roundRect(ctx, 190, 392, 500, 196, 16);
+  ctx.fill();
+  ctx.fillStyle = rarity.color;
+  TL.roundRect(ctx, 190, 392, 500, 14, 7);
+  ctx.fill();
+  ctx.textAlign = "center";
+  ctx.fillStyle = rarity.color;
+  ctx.font = "900 30px system-ui, sans-serif";
+  ctx.fillText(rarity.name.toUpperCase() + "  " + "★".repeat(rarity.stars), 440, 448);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 42px system-ui, sans-serif";
+  ctx.fillText(c.species.name, 440, 494);
+  ctx.font = "bold 24px system-ui, sans-serif";
+  ctx.fillStyle = "#ffd678";
+  ctx.fillText(c.kg.toFixed(1) + " kg   ·   +" + c.value + " coins", 440, 532);
+  ctx.font = "bold 16px system-ui, sans-serif";
+  ctx.fillStyle = c.isNew ? "#7dffb0" : "#bcd2e8";
+  ctx.fillText(c.isNew ? "NEW SPECIES — collection " + state.collection.size + "/34" : "Collection " + state.collection.size + "/34", 440, 560);
+  ctx.fillStyle = "#8fa8c4";
+  ctx.font = "14px system-ui, sans-serif";
+  ctx.fillText("SPACE / click to keep fishing", 440, 618);
 }
+
+function drawToast(ctx, state) {
+  if (!state.message || state.messageT <= 0) return;
+  ctx.font = "900 20px system-ui, sans-serif";
+  const w = ctx.measureText(state.message).width + 44;
+  ctx.fillStyle = "rgba(10,16,30,0.85)";
+  TL.roundRect(ctx, 440 - w / 2, 196, w, 42, 10);
+  ctx.fill();
+  ctx.fillStyle = state.messageColor || "#ffffff";
+  ctx.textAlign = "center";
+  ctx.fillText(state.message, 440, 224);
+}
+
+TL.drawShopCard = function (ctx, state, x, y, w) {
+  ctx.fillStyle = "rgba(10,16,30,0.94)";
+  TL.roundRect(ctx, x, y, w, 356, 16);
+  ctx.fill();
+  ctx.strokeStyle = "#ffd678";
+  ctx.lineWidth = 2;
+  TL.roundRect(ctx, x, y, w, 356, 16);
+  ctx.stroke();
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#ffd678";
+  ctx.font = "900 24px system-ui, sans-serif";
+  ctx.fillText("TACKLE SHOP", x + 22, y + 38);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 20px system-ui, sans-serif";
+  ctx.fillText(state.coins + " coins", x + w - 22, y + 38);
+  TL.UPGRADES.forEach(function (up, i) {
+    const ry = y + 58 + i * 88;
+    const lvl = state.upgrades[up.key];
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    TL.roundRect(ctx, x + 16, ry, w - 32, 78, 10);
+    ctx.fill();
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 19px system-ui, sans-serif";
+    ctx.fillText(up.name, x + 30, ry + 28);
+    // Level pips.
+    for (let p = 0; p < 3; p++) {
+      ctx.fillStyle = p < lvl ? "#ffd23e" : "#3a4a63";
+      ctx.beginPath();
+      ctx.arc(x + 34 + p * 20, ry + 52, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#bcd2e8";
+    ctx.font = "14px system-ui, sans-serif";
+    ctx.fillText(up.effect, x + 104, ry + 57);
+    const price = lvl >= 3 ? null : up.prices[lvl];
+    const bx = x + w - 128;
+    const by = ry + 16;
+    ctx.fillStyle = price === null ? "#3a4a63" : (state.coins >= price ? "#2c7a3e" : "#5c3a3a");
+    TL.roundRect(ctx, bx, by, 96, 46, 9);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 16px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(price === null ? "MAXED" : "BUY " + price, bx + 48, by + 29);
+    if (price !== null) TL.buttons.push({ x: bx, y: by, w: 96, h: 46, action: "buy:" + up.key });
+  });
+  ctx.fillStyle = "#8fa8c4";
+  ctx.font = "14px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("S / click SHOP to close", x + w / 2, y + 340);
+};
+
+TL.drawDayLedger = function (ctx, state, x, y, w) {
+  const s = state.daySummary;
+  if (!s) return;
+  ctx.fillStyle = "rgba(10,16,30,0.94)";
+  TL.roundRect(ctx, x, y, w, 356, 16);
+  ctx.fill();
+  ctx.strokeStyle = "#7ec3e8";
+  ctx.lineWidth = 2;
+  TL.roundRect(ctx, x, y, w, 356, 16);
+  ctx.stroke();
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#7ec3e8";
+  ctx.font = "900 24px system-ui, sans-serif";
+  ctx.fillText("DAY " + s.day + " LEDGER", x + 22, y + 38);
+  const rows = [
+    ["Fish landed", s.catches + ""],
+    ["Coins earned", s.earned + ""],
+    ["Contracts done", s.contractsDone + "/3"],
+    ["New species", s.newSpecies + ""],
+    ["Best catch", s.best],
+    ["You vs Marla", s.earned + " — " + s.rival],
+  ];
+  ctx.font = "bold 18px system-ui, sans-serif";
+  rows.forEach(function (row, i) {
+    const ry = y + 76 + i * 34;
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#bcd2e8";
+    ctx.fillText(row[0], x + 24, ry);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(row[1], x + w - 24, ry);
+  });
+  ctx.textAlign = "center";
+  ctx.font = "900 21px system-ui, sans-serif";
+  ctx.fillStyle = s.won ? "#7dffb0" : "#ff9a7a";
+  ctx.fillText(s.won ? "YOU BEAT MARLA  +" + TL.RIVAL_BONUS + " bonus" : "Marla takes the day", x + w / 2, y + 292);
+  ctx.fillStyle = "#2c7a3e";
+  TL.roundRect(ctx, x + w / 2 - 110, y + 306, 220, 40, 10);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 17px system-ui, sans-serif";
+  ctx.fillText("START DAY " + (s.day + 1), x + w / 2, y + 332);
+  TL.buttons.push({ x: x + w / 2 - 110, y: y + 306, w: 220, h: 40, action: "nextday" });
+};
+
+TL.drawScene = function (ctx, state, t) {
+  drawSky(ctx, state, t);
+  drawWater(ctx, state, t);
+  drawBobberAndShadows(ctx, state, t);
+  // Hooked fish thrashing at the surface, line taut to its mouth.
+  if (state.mode === "fight" && state.current && state.fightFish) {
+    const f = state.fightFish;
+    TL.drawFish(ctx, state.current.species, f.x, f.y, f.len, -1, t * 1.7, { halo: state.current.species.tier >= 3 });
+  }
+  drawPierAndAnglers(ctx, state, t);
+  drawRodAndLine(ctx, state, t);
+  drawParticlesAndRain(ctx, state, t);
+  drawSceneChip(ctx, state);
+  drawPowerMeter(ctx, state);
+  drawFightMeters(ctx, state, t);
+  drawToast(ctx, state);
+  drawLandedBanner(ctx, state, t);
+  if (state.shopOpen && state.mode === "dayend") {
+    ctx.fillStyle = "rgba(8,12,26,0.45)";
+    ctx.fillRect(0, 0, TL.SCENE_W, 720);
+    TL.drawShopCard(ctx, state, 24, 176, 408);
+    TL.drawDayLedger(ctx, state, 448, 176, 408);
+  } else if (state.shopOpen) {
+    ctx.fillStyle = "rgba(8,12,26,0.45)";
+    ctx.fillRect(0, 0, TL.SCENE_W, 720);
+    TL.drawShopCard(ctx, state, 220, 176, 440);
+  } else if (state.mode === "dayend") {
+    ctx.fillStyle = "rgba(8,12,26,0.45)";
+    ctx.fillRect(0, 0, TL.SCENE_W, 720);
+    TL.drawDayLedger(ctx, state, 220, 176, 440);
+  }
+};
