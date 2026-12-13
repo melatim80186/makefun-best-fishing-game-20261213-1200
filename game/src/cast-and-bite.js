@@ -50,7 +50,8 @@ export function scheduleBite(state, rng) {
   return {
     species, weightKg, value: fishValueCoins(species, weightKg),
     biteAt: waitSec, nibbles, nibbleIndex: 0, elapsed: 0,
-    biteWindow: Math.max(0.55, 0.95 - species.rarity * 0.09),
+    // rarer fish spit the hook faster: Mythic gives you ~0.6s
+    biteWindow: Math.max(0.5, 0.98 - species.rarity * 0.075),
   };
 }
 
@@ -104,10 +105,13 @@ export function updateShadows(state, dt, rng) {
 }
 
 export function makeShadows(rng, speciesPool) {
+  // ambient shadows are the everyday fish; Epic-and-up stay a surprise
+  const everyday = speciesPool.filter((s) => s.rarity <= 2);
+  const pool = everyday.length ? everyday : speciesPool;
   const shadows = [];
   for (let i = 0; i < 5; i++) {
     shadows.push({
-      species: speciesPool[Math.floor(rng() * speciesPool.length)],
+      species: pool[Math.floor(rng() * pool.length)],
       x: 420 + rng() * 380, y: 420 + rng() * 220,
       angle: rng() * Math.PI * 2, wag: rng() * 6,
       seed: rng() * 10, curiosity: 0.3 + rng() * 0.7,

@@ -4,26 +4,30 @@
 
 export const SPOTS = [
   { id: "shallows", name: "Sunny Shallows", key: "1", depthLabel: "shallow · fast bites",
+    huntLabel: "hunts: Prism Ray · Manta", huntTier: 4,
     biteSpeed: 1.25, surgeBonus: 0.0, water: ["#3fa7c4", "#1d6f92"], skyTint: "#ffe9b8",
-    decor: "rocks", blurb: "Small sunny fish, quick action." },
+    decor: "rocks", blurb: "Small sunny fish, quick action. Far + glow at midday: the Solar Manta." },
   { id: "reedbed", name: "Reedbed", key: "2", depthLabel: "weedy · perch & eels",
+    huntLabel: "hunts: Arowana · Mythic?", huntTier: 5,
     biteSpeed: 1.0, surgeBonus: 0.05, water: ["#37957f", "#17604f"], skyTint: "#e4f2c0",
-    decor: "reeds", blurb: "Perch hide in the reeds; eels at dusk." },
+    decor: "reeds", blurb: "Perch hide in the reeds; something Mythic drifts here at dusk." },
   { id: "channel", name: "Deep Channel", key: "3", depthLabel: "deep · big fighters",
+    huntLabel: "hunts: Sturgeon · Crownfish", huntTier: 4,
     biteSpeed: 0.78, surgeBonus: 0.16, water: ["#2b6ea8", "#123f6e"], skyTint: "#cfe4ff",
-    decor: "buoy", blurb: "Slow bites, heavy fish, hard fights." },
+    decor: "buoy", blurb: "Slow bites, heavy fish. The Abyssal Crownfish rules the far water." },
   { id: "lantern", name: "Lantern Pier", key: "4", depthLabel: "lamplit · rare at dusk",
+    huntLabel: "hunts: Glass Koi · Mythic", huntTier: 5,
     biteSpeed: 0.9, surgeBonus: 0.10, water: ["#35618e", "#1a3355"], skyTint: "#ffd9a0",
-    decor: "lanterns", blurb: "Glow-lure water. The Glass Koi drifts here." },
+    decor: "lanterns", blurb: "Glow-lure water. Glass Koi at dusk — and rarer still in drizzle." },
 ];
 
 export const BAITS = [
   { id: "crumb", name: "Bread Crumb", key: "Q", packPrice: 6, packSize: 10,
-    biteSpeed: 1.2, blurb: "Cheap, fast, small fish." },
+    biteSpeed: 1.2, tierLabel: "Common–Unc.", blurb: "Cheap, fast, small fish. Commons love it." },
   { id: "worm", name: "River Worm", key: "W", packPrice: 14, packSize: 8,
-    biteSpeed: 1.0, blurb: "Perch, pike and catfish food." },
+    biteSpeed: 1.0, tierLabel: "Unc.–Epic", blurb: "Perch, pike, catfish — the middle tiers." },
   { id: "glow", name: "Glow Lure", key: "E", packPrice: 30, packSize: 5,
-    biteSpeed: 0.85, blurb: "Rare and legendary fish chase it." },
+    biteSpeed: 0.85, tierLabel: "Rare–Mythic", blurb: "Pricey. Rare-and-up chase the glow." },
 ];
 
 export const WEATHERS = [
@@ -40,7 +44,7 @@ export const UPGRADES = [
   { id: "box", name: "Bait Box", maxLevel: 3, prices: [30, 65, 120],
     blurb: "Bait packs cost less." },
   { id: "charm", name: "Lucky Charm", maxLevel: 3, prices: [55, 110, 190],
-    blurb: "Rare species bite more." },
+    blurb: "Rare-and-up bite much more." },
 ];
 
 export function spotById(id) { return SPOTS.find((s) => s.id === id) || SPOTS[0]; }

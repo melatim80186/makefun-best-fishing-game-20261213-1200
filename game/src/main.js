@@ -1,8 +1,9 @@
-// main.js — Tideledger game state and loop. Twelve species, four spots,
-// three baits, bite-reading, tension fights, a shop and a day ledger:
-// earn 320 coins and land the Glass Koi before dusk at 19:00.
+// main.js — Tideledger game state and loop. Thirty-four species in six
+// rarity tiers (Common to Mythic), four spots, three baits, bite-reading,
+// tension fights, a shop and a day ledger: earn 320 coins, complete the
+// collection and land a Legendary — or the Mythic — before dusk at 19:00.
 
-import { SPECIES, rarityStars, rarityColor } from "./species-catalog.js";
+import { SPECIES, rarityStars, rarityColor, rarityName, rarityCounts } from "./species-catalog.js";
 import { SPOTS, BAITS, WEATHERS, UPGRADES, spotById, baitById, baitPackPrice,
   DAY_START_MIN, DAY_END_MIN, COIN_GOAL } from "./spots-and-weather.js";
 import { castTargetForPower, depthZoneForPower, scheduleBite, updateWaiting,
@@ -49,8 +50,8 @@ const state = {
 };
 state.shadows = makeShadows(rng, SPECIES);
 
-function showBanner(title, sub, color = "#ffd94d", seconds = 2.8) {
-  state.banner = { title, sub, color, t: seconds };
+function showBanner(title, sub, color = "#ffd94d", seconds = 2.8, rarity = undefined) {
+  state.banner = { title, sub, color, t: seconds, total: seconds, rarity };
 }
 
 function spawnSplash(x, y, count, color = "#eaf7ff") {
@@ -78,13 +79,16 @@ function endDay() {
     : goalMet ? "A — Ledger master"
     : state.earned + logValue(state) >= COIN_GOAL * 0.66 ? "B — Fine day"
     : state.catchCount >= 5 ? "C — Honest work" : "D — The fish won today";
+  const counts = rarityCounts(state.discovered);
   state.summary = {
-    title: state.caughtLegendary ? "The Glass Koi is yours!" : "Dusk settles on the pier",
+    title: state.caughtLegendary ? "A legend is yours!" : "Dusk settles on the pier",
     subtitle: goalMet ? "Coin goal reached. The ledger smiles."
       : "The goal was " + COIN_GOAL + " coins — tomorrow, then.",
     catches: state.catchCount, species: state.discovered.size, best,
     earned: state.earned + logValue(state),
     legendary: state.caughtLegendary, grade,
+    rarityLine: "Collection " + state.discovered.size + "/" + SPECIES.length + " · " +
+      counts.found.map((f, i) => rarityName(i) + " " + f + "/" + counts.totals[i]).join(" · "),
   };
   sfx.dayEnd();
 }
@@ -105,7 +109,7 @@ function resetDay() {
   });
   state.shadows = makeShadows(rng, SPECIES);
   showBanner("A new day on the pier",
-    "Earn " + COIN_GOAL + " coins · land the Glass Koi · dusk 19:00");
+    "Earn " + COIN_GOAL + " coins · 34 species, Common to Mythic · dusk 19:00");
 }
 
 function switchSpot(spotId) {
@@ -212,9 +216,12 @@ function strike() {
     sfx.hookSet();
     spawnSplash(state.bobber.x, state.bobber.y, 26);
     startFight(state, rng);
-    showBanner("Hooked — " + state.fight.species.name + "!",
-      "Hold to reel in the GREEN · release when it surges",
-      rarityColor(state.fight.species.rarity), 2.2);
+    const hooked = state.fight.species;
+    showBanner("Hooked — " + hooked.name + "!",
+      hooked.rarity >= 3
+        ? rarityName(hooked.rarity) + "! It can chain surges — ease off on every flash"
+        : "Hold to reel in the GREEN · release when it surges",
+      rarityColor(hooked.rarity), 2.2, hooked.rarity);
   } else if (state.phase === "wait") {
     // Striking at a nibble scares the fish and wastes the bait.
     sfx.escape();
@@ -232,19 +239,27 @@ function landCatch() {
   state.catchCount++;
   const isNew = !state.discovered.has(fight.species.id);
   state.discovered.add(fight.species.id);
-  if (fight.species.id === "glass-koi") state.caughtLegendary = true;
+  if (fight.species.rarity >= 4) state.caughtLegendary = true;
   state.landed = { species: fight.species, weightKg: fight.weightKg, value: fight.value, t: 3 };
+  const rarity = fight.species.rarity;
   state.fight = null;
   state.pending = null;
   state.phase = "landed";
   state.reeling = false;
   spawnSplash(330, 470, 34);
-  sfx.catchFanfare(fight.species.rarity);
+  if (rarity >= 3) {
+    // tier-coloured celebration burst for Epic and up
+    spawnSplash(336, 430, 26 + rarity * 8, rarityColor(rarity));
+    spawnSplash(336, 430, 18, "#ffffff");
+  }
+  sfx.catchFanfare(rarity);
   showBanner(
-    fight.species.name + " landed!" + (isNew ? "  NEW SPECIES" : ""),
-    fight.weightKg.toFixed(1) + " kg · " + rarityStars(fight.species.rarity) +
-      " · worth " + fight.value + " coins · catch #" + state.catchCount,
-    rarityColor(fight.species.rarity), 3);
+    (rarity >= 3 ? rarityName(rarity).toUpperCase() + " — " : "") +
+      fight.species.name + " landed!",
+    (isNew ? "NEW SPECIES · " : "") + fight.weightKg.toFixed(1) + " kg · " +
+      rarityStars(rarity) + " · worth " + fight.value + " coins · catch #" +
+      state.catchCount + " · collection " + state.discovered.size + "/" + SPECIES.length,
+    rarityColor(rarity), rarity >= 3 ? 3.6 : 3, rarity);
   advanceClock(6);
 }
 
@@ -424,7 +439,7 @@ attachInput(canvas, state, {
 if (shotNumber >= 1 && shotNumber <= 4) {
   applyScreenshotScene(state, shotNumber);
 } else {
-  showBanner("Tideledger", "Earn " + COIN_GOAL + " coins · land the Glass Koi · " + KEY_HELP, "#ffd94d", 4);
+  showBanner("Tideledger", "34 species, Common to Mythic · earn " + COIN_GOAL + " coins · " + KEY_HELP, "#ffd94d", 4);
 }
 
 // Small debug hook for automated playtests; harmless in normal play.

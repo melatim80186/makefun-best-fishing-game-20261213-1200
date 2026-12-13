@@ -62,12 +62,17 @@ export const sfx = {
   escape() { tone(600, 240, 0.4, "sine", 0.16); },
   catchFanfare(rarity = 0) {
     const base = 523 + rarity * 40;
-    [0, 4, 7, 12].forEach((step, i) =>
-      tone(base * Math.pow(2, step / 12), base * Math.pow(2, step / 12), 0.22, "triangle", 0.2, i * 0.1));
+    const steps = rarity >= 5 ? [0, 4, 7, 12, 16, 19, 24]
+      : rarity >= 3 ? [0, 4, 7, 12, 16, 19] : [0, 4, 7, 12];
+    steps.forEach((step, i) => {
+      const freq = base * Math.pow(2, step / 12);
+      tone(freq, freq, 0.24, "triangle", 0.2, i * 0.1);
+    });
+    if (rarity >= 3) tone(base * 2, base * 3, 0.5, "sine", 0.12, steps.length * 0.1);
     noiseBurst(0.45, 0.35, 700, 0.05);
   },
   coinClink() { tone(1560, 1560, 0.09, "square", 0.07); tone(2090, 2090, 0.14, "square", 0.07, 0.07); },
   buyChime() { tone(880, 880, 0.1, "triangle", 0.16); tone(1320, 1320, 0.18, "triangle", 0.16, 0.09); },
   denied() { tone(200, 160, 0.18, "square", 0.1); },
-  dayEnd() { [392, 330, 262].forEach((f, i) => tone(f, f, 0.35, "triangle", 0.18, i * 0.22)); },
+  dayEnd() { [392, 330, 262].forEach((f, i) => { tone(f, f, 0.35, "triangle", 0.18, i * 0.22); }); },
 };

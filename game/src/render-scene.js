@@ -2,7 +2,8 @@
 // the fisher, the rod and line, bobber, aim arc, tension meter, banners.
 // Everything is drawn in canvas; the scene carries the mood of the day.
 
-import { drawFish, fishLengthForWeight } from "./render-fish.js";
+import { drawFish, fishLengthForWeight, drawRarityBadge } from "./render-fish.js";
+import { rarityColor } from "./species-catalog.js";
 import { spotById, weatherById, dayPhaseName } from "./spots-and-weather.js";
 import { SCENE_W, WATER_Y, PIER_Y, ROD_TIP, castTargetForPower, depthZoneForPower, depthZoneLabel } from "./cast-and-bite.js";
 import { greenZone, snapThreshold, fightFishPosition } from "./tension-fight.js";
@@ -363,7 +364,7 @@ function drawRodAndLine(ctx, state, grip) {
     end = { x: state.bobber.x, y: state.bobber.y - state.bobberDip * 13 };
   } else if (state.phase === "landed" && state.landed) {
     const len = fishLengthForWeight(state.landed.species, state.landed.weightKg);
-    end = { x: 252 + len * 0.42, y: PIER_Y - 38 };
+    end = { x: 336 + len * 0.42, y: PIER_Y - 38 };
   }
   if (!end) return tip;
 
@@ -561,30 +562,63 @@ function drawParticles(ctx, state) {
   }
 }
 
+// Hooked-fish identity card: name, rarity badge, weight and worth stay
+// on screen for the whole fight so you know exactly what is at stake.
+function drawFightHeader(ctx, state) {
+  if (state.phase !== "fight" || !state.fight) return;
+  const fight = state.fight;
+  const rarity = fight.species.rarity;
+  ctx.fillStyle = "rgba(8,32,48,0.78)";
+  roundRect(ctx, 18, 84, 356, 72, 14); ctx.fill();
+  ctx.strokeStyle = rarityColor(rarity);
+  ctx.lineWidth = rarity >= 3 ? 3.4 : 2.2;
+  if (rarity >= 3) { ctx.shadowColor = rarityColor(rarity); ctx.shadowBlur = 16; }
+  roundRect(ctx, 18, 84, 356, 72, 14); ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 24px system-ui, sans-serif";
+  ctx.fillText(fight.species.name, 36, 116);
+  drawRarityBadge(ctx, 36, 138, rarity, 14, "left");
+  ctx.fillStyle = "#d7ecf7";
+  ctx.font = "800 15.5px system-ui, sans-serif";
+  ctx.textAlign = "right";
+  ctx.fillText(fight.weightKg.toFixed(1) + " kg · " + fight.value + " coins", 358, 143);
+}
+
 function drawBannerAndPrompt(ctx, state) {
   if (state.banner && state.banner.t > 0) {
     const b = state.banner;
-    const scale = b.t > 2.6 ? 1 + (b.t - 2.6) * 0.35 : 1;
+    const big = b.rarity !== undefined && b.rarity >= 3;
+    const age = b.total !== undefined ? b.total - b.t : 1;
+    const scale = age < 0.22 ? 1 + (0.22 - age) * (big ? 0.55 : 0.4) : 1;
     ctx.save();
-    ctx.translate(SCENE_W / 2, 128);
+    ctx.translate(SCENE_W / 2, big ? 138 : 128);
     ctx.scale(scale, scale);
-    ctx.font = "900 34px system-ui, sans-serif";
+    ctx.font = "900 " + (big ? 40 : 34) + "px system-ui, sans-serif";
     const titleW = ctx.measureText(b.title).width;
     ctx.font = "800 21px system-ui, sans-serif";
     const subW = ctx.measureText(b.sub).width;
-    const cardW = Math.min(820, Math.max(560, Math.max(titleW, subW) + 72));
-    ctx.fillStyle = "rgba(8,32,48,0.82)";
-    roundRect(ctx, -cardW / 2, -52, cardW, 104, 18); ctx.fill();
+    const cardW = Math.min(830, Math.max(560, Math.max(titleW, subW) + 72));
+    const cardH = big ? 138 : 104;
+    if (big) { ctx.shadowColor = b.color || "#ffd94d"; ctx.shadowBlur = 30; }
+    ctx.fillStyle = "rgba(8,32,48,0.86)";
+    roundRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 18); ctx.fill();
     ctx.strokeStyle = b.color || "#ffd94d";
-    ctx.lineWidth = 3.4;
-    roundRect(ctx, -cardW / 2, -52, cardW, 104, 18); ctx.stroke();
+    ctx.lineWidth = big ? 4.4 : 3.4;
+    roundRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 18); ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (b.rarity !== undefined) {
+      drawRarityBadge(ctx, 0, -cardH / 2 + 26, b.rarity, big ? 17 : 14, "center");
+    }
+    const titleY = b.rarity !== undefined ? (big ? 22 : 16) : -6;
     ctx.fillStyle = "#ffffff";
-    ctx.font = "900 " + Math.min(34, 34 * (cardW - 60) / Math.max(1, titleW)) + "px system-ui, sans-serif";
+    ctx.font = "900 " + Math.min(big ? 40 : 34, (big ? 40 : 34) * (cardW - 60) / Math.max(1, titleW)) + "px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(b.title, 0, -6);
+    ctx.fillText(b.title, 0, titleY);
     ctx.fillStyle = b.color || "#ffd94d";
     ctx.font = "800 " + Math.min(21, 21 * (cardW - 60) / Math.max(1, subW)) + "px system-ui, sans-serif";
-    ctx.fillText(b.sub, 0, 30);
+    ctx.fillText(b.sub, 0, titleY + 36);
     ctx.restore();
   }
   if (state.prompt && state.phase !== "fight") {
@@ -635,15 +669,47 @@ export function drawScene(ctx, state) {
     ctx.stroke();
     drawFish(ctx, state.fight.species, pos.x, pos.y, len, angle, {
       wagPhase: state.fight.fishWag, flash: state.fight.flash * 0.32, timeMs: state.timeMs,
+      glow: state.fight.species.rarity >= 3 ? rarityColor(state.fight.species.rarity) : null,
     });
   }
 
-  // landed fish flopping on the pier — the catch you can see land
+  // landed fish flopping on the pier — the catch you can see land.
+  // Epic-and-up lands in a halo of its tier colour with rising sparkles.
   if (state.phase === "landed" && state.landed) {
     const flop = Math.abs(Math.sin(state.timeMs / 130)) * 16;
     const len = fishLengthForWeight(state.landed.species, state.landed.weightKg);
-    drawFish(ctx, state.landed.species, 252, PIER_Y - 30 - flop, len,
-      Math.sin(state.timeMs / 130) * 0.28, { wagPhase: state.timeMs / 60, timeMs: state.timeMs });
+    const rarity = state.landed.species.rarity;
+    if (rarity >= 3) {
+      const pulse = 0.75 + 0.25 * Math.sin(state.timeMs / 220);
+      ctx.strokeStyle = rarityColor(rarity);
+      ctx.globalAlpha = 0.75 * pulse;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(336, PIER_Y - 34 - flop, len * 0.72, len * 0.34, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = rarityColor(rarity);
+      for (let i = 0; i < 14; i++) {
+        const rise = ((state.timeMs / 14 + i * 47) % 130);
+        const sx = 336 + Math.sin(i * 2.4) * len * 0.55;
+        const sy = PIER_Y - 16 - rise;
+        const sr = 2.2 + (i % 3);
+        ctx.globalAlpha = Math.max(0, 1 - rise / 130);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - sr * 2);
+        ctx.lineTo(sx + sr, sy);
+        ctx.lineTo(sx, sy + sr * 2);
+        ctx.lineTo(sx - sr, sy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    drawFish(ctx, state.landed.species, 336, PIER_Y - 30 - flop, len,
+      Math.sin(state.timeMs / 130) * 0.28, {
+        wagPhase: state.timeMs / 60, timeMs: state.timeMs,
+        glow: rarity >= 3 ? rarityColor(rarity) : null,
+      });
   }
 
   const grip = drawPierAndFisher(ctx, state);
@@ -652,5 +718,6 @@ export function drawScene(ctx, state) {
   drawAimAndPower(ctx, state);
   drawParticles(ctx, state);
   drawTensionMeter(ctx, state);
+  drawFightHeader(ctx, state);
   drawBannerAndPrompt(ctx, state);
 }

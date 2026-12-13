@@ -1,9 +1,10 @@
 // screenshot-scenes.js — deterministic composed scenes (?shot=1..4) so
 // screenshots are real renders of the game's own code at its best:
-// a tension fight, the bite plunge, a landed catch, and the shop ledger.
+// a Legendary tension fight with its rarity badge, the bite plunge, a
+// Mythic catch landed in its halo, and the dusk shop/collection ledger.
 // Each scene keeps water, line, fish, catch counter and log/shop visible.
 
-import { speciesById, fishValueCoins } from "./species-catalog.js";
+import { speciesById, fishValueCoins, rarityColor } from "./species-catalog.js";
 
 function logEntry(id, weightKg) {
   const species = speciesById(id);
@@ -28,32 +29,35 @@ function gatherShadows(state, cx, cy) {
   });
 }
 
-function shotOneTensionFight(state) {
-  state.clockMin = 16 * 60 + 35;
-  state.weatherId = "breeze";
-  state.spotId = "channel";
-  state.baitId = "worm";
-  state.baitStock = { crumb: 14, worm: 6, glow: 3 };
-  state.upgrades = { rod: 1, line: 1, box: 0, charm: 1 };
-  seedLedger(state, 128, 214, 7,
-    [logEntry("sunny-dace", 0.7), logEntry("reed-perch", 1.3), logEntry("copper-bream", 2.4),
-     logEntry("silver-sprat", 0.9), logEntry("moon-trout", 2.8)],
-    ["sunny-dace", "reed-perch", "copper-bream", "silver-sprat", "moon-trout", "mudskipper", "dusk-eel"]);
-  state.castPower = 0.82;
+function shotOneLegendaryFight(state) {
+  state.clockMin = 17 * 60 + 50;
+  state.weatherId = "drizzle";
+  state.spotId = "lantern";
+  state.baitId = "glow";
+  state.baitStock = { crumb: 11, worm: 5, glow: 3 };
+  state.upgrades = { rod: 2, line: 1, box: 1, charm: 2 };
+  seedLedger(state, 164, 238, 11,
+    [logEntry("cinder-tetra", 0.9), logEntry("lanternfish", 2.9),
+     logEntry("tempest-angler", 5.4), logEntry("inkfin-cuttle", 2.4)],
+    ["sunny-dace", "reed-perch", "mudskipper", "pebble-goby", "marsh-minnow",
+     "dockside-smelt", "harbor-roach", "silver-sprat", "copper-bream", "dusk-eel",
+     "cinder-tetra", "cobalt-runner", "lanternfish", "channel-pike", "moon-trout",
+     "inkfin-cuttle", "ember-catfish", "tempest-angler", "scarlet-arowana"]);
+  state.castPower = 0.84;
   state.depthZone = "far";
-  state.bobber = { x: 743, y: 421 };
-  const pike = speciesById("channel-pike");
+  state.bobber = { x: 752, y: 414 };
+  const koi = speciesById("glass-koi");
   state.phase = "fight";
   state.reeling = true;
   state.fight = {
-    species: pike, weightKg: 4.6, value: fishValueCoins(pike, 4.6),
-    distance: 47, tension: 59, stamina: 38, maxStamina: 72, pull: 1.55,
-    surgePhase: "warn", surgeTimer: 0.5, snapTimer: 0, slackTimer: 0,
-    fishAngle: Math.PI, fishWag: 2.2, flash: 0.8, reelClickTimer: 0, elapsed: 6.4,
+    species: koi, weightKg: 7.8, value: fishValueCoins(koi, 7.8),
+    distance: 44, tension: 58, stamina: 74, maxStamina: 158, pull: 2.15,
+    surgePhase: "warn", surgeTimer: 0.4, surgeChain: 1, snapTimer: 0, slackTimer: 0,
+    fishAngle: Math.PI, fishWag: 2.2, flash: 0.45, reelClickTimer: 0, elapsed: 9.6,
   };
   state.prompt = null;
   state.banner = null;
-  gatherShadows(state, 620, 470);
+  gatherShadows(state, 620, 480);
 }
 
 function shotTwoBitePlunge(state) {
@@ -63,9 +67,10 @@ function shotTwoBitePlunge(state) {
   state.baitId = "crumb";
   state.baitStock = { crumb: 16, worm: 8, glow: 3 };
   state.upgrades = { rod: 0, line: 0, box: 0, charm: 0 };
-  seedLedger(state, 46, 58, 3,
-    [logEntry("mudskipper", 0.4), logEntry("sunny-dace", 0.8), logEntry("reed-perch", 1.1)],
-    ["mudskipper", "sunny-dace", "reed-perch"]);
+  seedLedger(state, 46, 58, 4,
+    [logEntry("mudskipper", 0.4), logEntry("sunny-dace", 0.8),
+     logEntry("silver-sprat", 0.9), logEntry("reed-perch", 1.1)],
+    ["mudskipper", "sunny-dace", "reed-perch", "pebble-goby", "silver-sprat", "marsh-minnow"]);
   state.castPower = 0.55;
   state.depthZone = "mid";
   state.bobber = { x: 621, y: 489 };
@@ -83,46 +88,64 @@ function shotTwoBitePlunge(state) {
   state.ripples.push({ x: 621, y: 492, age: 0.25 }, { x: 621, y: 492, age: 0.65 });
 }
 
-function shotThreeCatchLanded(state) {
-  state.clockMin = 11 * 60 + 40;
-  state.weatherId = "breeze";
-  state.spotId = "reedbed";
-  state.baitId = "worm";
-  state.baitStock = { crumb: 12, worm: 5, glow: 3 };
-  state.upgrades = { rod: 1, line: 0, box: 1, charm: 0 };
-  const trout = logEntry("moon-trout", 3.2);
-  seedLedger(state, 96, 188, 8,
-    [logEntry("reed-perch", 1.5), logEntry("copper-bream", 2.6), logEntry("dusk-eel", 1.8),
-     logEntry("silver-sprat", 1.0), trout],
-    ["reed-perch", "copper-bream", "dusk-eel", "silver-sprat", "moon-trout", "sunny-dace", "mudskipper"]);
+function shotThreeMythicLanded(state) {
+  state.clockMin = 18 * 60 + 25;
+  state.weatherId = "drizzle";
+  state.spotId = "lantern";
+  state.baitId = "glow";
+  state.baitStock = { crumb: 9, worm: 4, glow: 1 };
+  state.upgrades = { rod: 2, line: 2, box: 1, charm: 3 };
+  const mythic = logEntry("dawnveil-serpent", 10.6);
+  seedLedger(state, 212, 402, 16,
+    [logEntry("lanternfish", 3.1), logEntry("tempest-angler", 6.2),
+     logEntry("glass-koi", 6.4), mythic],
+    ["sunny-dace", "reed-perch", "mudskipper", "pebble-goby", "marsh-minnow",
+     "dockside-smelt", "thicket-carp", "dune-loach", "harbor-roach", "prickleback",
+     "silver-sprat", "copper-bream", "dusk-eel", "velvet-mudfish", "cobalt-runner",
+     "cinder-tetra", "stonebarbel", "kelp-wrasse", "lanternfish", "channel-pike",
+     "moon-trout", "inkfin-cuttle", "ember-catfish", "prism-ray",
+     "tempest-angler", "scarlet-arowana", "glass-koi", "dawnveil-serpent"]);
+  state.caughtLegendary = true;
   state.phase = "landed";
-  state.landed = { species: trout.species, weightKg: 3.2, value: trout.value, t: 2.4 };
+  state.landed = { species: mythic.species, weightKg: 10.6, value: mythic.value, t: 3.2 };
   state.banner = {
-    title: "Moon Trout landed!",
-    sub: "3.2 kg · ★★★☆☆ Rare · worth " + trout.value + " coins",
-    color: "#5ab0e8", t: 2.4,
+    title: "MYTHIC — Dawnveil Serpent landed!",
+    sub: "NEW SPECIES · 10.6 kg · ★★★★★★ · worth " + mythic.value + " coins · collection 28/34",
+    color: rarityColor(5), t: 3.2, rarity: 5,
   };
-  state.prompt = "Catch #8 counted in the log — sell it or cast again";
+  state.prompt = "Catch #16 counted in the log — sell it or cast again";
   state.bobber = { x: 560, y: 520 };
   gatherShadows(state, 600, 520);
   state.ripples.push({ x: 330, y: 486, age: 0.3 }, { x: 352, y: 500, age: 0.7 });
+  for (let i = 0; i < 30; i++) {
+    state.particles.push({
+      x: 336 + Math.sin(i * 2.7) * 90, y: 420 - (i % 7) * 16,
+      vx: Math.sin(i) * 40, vy: -30 - (i % 5) * 22,
+      size: 2.4 + (i % 3), age: 0.12, life: 0.9,
+      color: i % 3 ? rarityColor(5) : "#ffffff",
+    });
+  }
 }
 
-function shotFourShopLedger(state) {
-  state.clockMin = 18 * 60 + 20;
+function shotFourShopCollection(state) {
+  state.clockMin = 18 * 60 + 5;
   state.weatherId = "drizzle";
   state.spotId = "lantern";
   state.baitId = "glow";
   state.baitStock = { crumb: 9, worm: 4, glow: 2 };
   state.upgrades = { rod: 2, line: 2, box: 1, charm: 2 };
-  seedLedger(state, 286, 342, 14,
-    [logEntry("lanternfish", 2.9), logEntry("ember-catfish", 5.8), logEntry("moon-trout", 3.6),
-     logEntry("dusk-eel", 2.0), logEntry("prism-ray", 4.4)],
-    ["sunny-dace", "reed-perch", "mudskipper", "silver-sprat", "copper-bream",
-     "dusk-eel", "lanternfish", "channel-pike", "moon-trout", "ember-catfish"]);
-  state.castPower = 0.78;
+  seedLedger(state, 286, 342, 15,
+    [logEntry("lanternfish", 2.9), logEntry("ember-catfish", 5.8),
+     logEntry("solar-manta", 7.2), logEntry("prism-ray", 4.4)],
+    ["sunny-dace", "reed-perch", "mudskipper", "pebble-goby", "marsh-minnow",
+     "dockside-smelt", "thicket-carp", "harbor-roach", "silver-sprat",
+     "copper-bream", "dusk-eel", "cobalt-runner", "cinder-tetra", "kelp-wrasse",
+     "lanternfish", "channel-pike", "moon-trout", "prism-gar", "saffron-sole",
+     "inkfin-cuttle", "ember-catfish", "prism-ray", "gilded-sturgeon",
+     "tempest-angler", "solar-manta"]);
+  state.castPower = 0.8;
   state.depthZone = "far";
-  state.bobber = { x: 725, y: 431 };
+  state.bobber = { x: 734, y: 426 };
   state.phase = "wait";
   state.bobberDip = 0.35;
   const koi = speciesById("glass-koi");
@@ -132,22 +155,21 @@ function shotFourShopLedger(state) {
   };
   state.banner = {
     title: "Goal reached — 342 / 320 coins",
-    sub: "Day worth " + (286 + state.catchLog.reduce((s, c) => s + c.value, 0)) +
-      "c with the log · the Glass Koi is still out there",
+    sub: "Collection 25/34 · Glass Koi and Mythic still out there",
     color: "#ffd94d", t: 2.4,
   };
-  state.prompt = "Glow lure at Lantern Pier, dusk drizzle — rare fish rise";
-  gatherShadows(state, 725, 431);
+  state.prompt = "Glow lure at Lantern Pier, dusk drizzle — Epic+ odds are live";
+  gatherShadows(state, 734, 426);
   state.shadows[0].species = koi;
   state.shadows[0].len = 118;
-  state.ripples.push({ x: 725, y: 434, age: 0.4 });
+  state.ripples.push({ x: 734, y: 429, age: 0.4 });
 }
 
 export function applyScreenshotScene(state, shotNumber) {
   state.screenshotMode = true;
   state.timeMs = 42000;
-  if (shotNumber === 1) shotOneTensionFight(state);
+  if (shotNumber === 1) shotOneLegendaryFight(state);
   else if (shotNumber === 2) shotTwoBitePlunge(state);
-  else if (shotNumber === 3) shotThreeCatchLanded(state);
-  else if (shotNumber === 4) shotFourShopLedger(state);
+  else if (shotNumber === 3) shotThreeMythicLanded(state);
+  else if (shotNumber === 4) shotFourShopCollection(state);
 }
