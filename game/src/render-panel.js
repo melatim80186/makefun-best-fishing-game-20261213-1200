@@ -44,8 +44,8 @@ TL.drawPanel = function (ctx, state, t) {
   // ---- Header: title, clock, weather, coins, catch counter ----
   ctx.textAlign = "left";
   ctx.fillStyle = "#ffd678";
-  ctx.font = "900 24px system-ui, sans-serif";
-  ctx.fillText("TIDELEDGER", INNER_X, 34);
+  ctx.font = "900 20px system-ui, sans-serif";
+  ctx.fillText("THE TIDE REMEMBERS", INNER_X, 34);
   ctx.textAlign = "right";
   ctx.fillStyle = "#ffd23e";
   ctx.font = "900 27px system-ui, sans-serif";
@@ -73,9 +73,12 @@ TL.drawPanel = function (ctx, state, t) {
 
   // ---- Hunting here: live rarity odds ----
   const odds = TL.computeOdds(state.spot, state.bait, TL.phaseOf(state.dayT),
-    state.weather, state.upgrades.charm, state.mode === "wait" || state.mode === "bite" ? state.castQuality : 0);
+    state.weather, state.upgrades.charm, state.mode === "wait" || state.mode === "bite" ? state.castQuality : 0,
+    state.tideFavor);
   state.odds = odds;
-  sectionTitle(ctx, "HUNTING HERE — LIVE ODDS", 90, TL.SPOTS[state.spot].name);
+  const favorPips = "●".repeat(state.tideFavor) + "○".repeat(5 - state.tideFavor);
+  sectionTitle(ctx, "HUNTING HERE — LIVE ODDS", 90,
+    TL.SPOTS[state.spot].name + " · favor " + favorPips);
   odds.forEach(function (v, tier) {
     const y = 104 + tier * 17;
     const rarity = TL.RARITIES[tier];
@@ -190,9 +193,9 @@ TL.drawPanel = function (ctx, state, t) {
     ctx.fillStyle = "#bcd2e8";
     ctx.font = "14px system-ui, sans-serif";
     ctx.fillText(entry.kg.toFixed(1) + "kg", INNER_X + INNER_W - 64, y + 2);
-    ctx.fillStyle = "#ffd678";
+    ctx.fillStyle = entry.released ? "#6ee7d8" : "#ffd678";
     ctx.font = "900 14px system-ui, sans-serif";
-    ctx.fillText("+" + entry.value + "c", INNER_X + INNER_W, y + 2);
+    ctx.fillText(entry.released ? "REL" : "+" + entry.value + "c", INNER_X + INNER_W, y + 2);
   });
 
   // ---- Collection chips ----
@@ -269,7 +272,8 @@ TL.drawPanel = function (ctx, state, t) {
     idle: "CAST  [SPACE]", power: "LOCK POWER!", cast: "CASTING…",
     wait: "WAIT FOR THE BITE…", bite: "STRIKE!  [SPACE]",
     fight: state.holding ? "REELING — release on surge" : "HOLD TO REEL  [SPACE]",
-    landed: "KEEP FISHING  [SPACE]", dayend: "DAY DONE",
+    landed: state.lastCatch ? "KEEP +" + state.lastCatch.value + "c  [SPACE]" : "KEEP  [SPACE]",
+    dayend: "DAY DONE",
   };
   const hot = state.mode === "bite" || state.mode === "power";
   ctx.fillStyle = hot ? "#d83a34" : (state.mode === "fight" && state.holding ? "#2c7a3e" : "#1f6f7a");
@@ -281,18 +285,25 @@ TL.drawPanel = function (ctx, state, t) {
   ctx.textAlign = "center";
   ctx.fillText(labels[state.mode] || "CAST", INNER_X + 129, 661);
   TL.buttons.push({ x: INNER_X, y: 632, w: 258, h: 46, action: "action" });
-  ctx.fillStyle = state.shopOpen ? "#6b4a1f" : "#1b2a44";
+  // While a fish hangs in the banner, the shop slot becomes the
+  // RELEASE half of the hook decision, favor gain spelled out.
+  const choosing = state.mode === "landed" && state.lastCatch;
+  const favorGain = choosing ? (state.lastCatch.species.tier >= 3 ? 2 : 1) : 0;
+  ctx.fillStyle = choosing ? "#14532d" : (state.shopOpen ? "#6b4a1f" : "#1b2a44");
   TL.roundRect(ctx, INNER_X + 266, 632, 106, 46, 10);
   ctx.fill();
-  ctx.strokeStyle = "#ffd678";
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = choosing ? "#6ee7d8" : "#ffd678";
+  ctx.lineWidth = choosing ? 2.4 : 1.6;
   TL.roundRect(ctx, INNER_X + 266, 632, 106, 46, 10);
   ctx.stroke();
-  ctx.fillStyle = "#ffd678";
-  ctx.font = "900 17px system-ui, sans-serif";
-  ctx.fillText("SHOP [S]", INNER_X + 319, 661);
-  TL.buttons.push({ x: INNER_X + 266, y: 632, w: 106, h: 46, action: "shop" });
+  ctx.fillStyle = choosing ? "#6ee7d8" : "#ffd678";
+  ctx.font = choosing ? "900 13px system-ui, sans-serif" : "900 15px system-ui, sans-serif";
+  ctx.fillText(choosing ? "RELEASE +" + favorGain + " [R]" : "SHOP [S]", INNER_X + 319, 661);
+  TL.buttons.push({ x: INNER_X + 266, y: 632, w: 106, h: 46, action: choosing ? "release" : "shop" });
   ctx.fillStyle = "#8fa8c4";
   ctx.font = "13px system-ui, sans-serif";
-  ctx.fillText("1-4 spot · Q/W/E bait · Space cast/strike/reel", INNER_X + INNER_W / 2, 698);
+  ctx.fillText(choosing
+    ? "keep coins now — or release: tide favor bends later odds"
+    : "1-4 spot · Q/W/E bait · Space cast/strike/reel/keep · R release",
+    INNER_X + INNER_W / 2, 698);
 };

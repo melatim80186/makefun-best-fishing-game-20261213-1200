@@ -1,16 +1,25 @@
-# Tideledger — 34 Species, 6 Rarity Tiers, 4 Spots, 3 Daily Contracts, Rival Angler, Tension Fights, Shop & Day Ledger
+# THE TIDE REMEMBERS: every fish you release bends the next cast toward legend — 34 species, 6 rarity tiers, 4 spots, 3 contracts, one rival
 
 [![make.fun bounty](https://make.fun/badge/best-fishing-game-20261213-1200.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200)
 [![rank](https://make.fun/badge/best-fishing-game-20261213-1200/melatim80186/makefun-best-fishing-game-20261213-1200/rank.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200)
 [![reward](https://make.fun/badge/best-fishing-game-20261213-1200/melatim80186/makefun-best-fishing-game-20261213-1200/reward.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200)
 
-A full harbor fishing game in one canvas: read the live rarity odds, pick
-your spot and bait, cast into the deep ring, tell a nibble from the real
-bite, then win a tension fight against a surging trophy — all while three
-daily contracts tick and rival angler **Marla** races your coin total on
-the far pier. Every system is visible in the always-on ledger panel:
-clock, weather, coins, catch counter, odds, contracts, rival bars, catch
-log, and collection.
+A full harbor fishing game in one canvas built on one decision, made
+after **every** catch: **keep the fish, or release it?** Keeping banks
+coins, ticks contracts and feeds the race against rival angler **Marla**.
+Releasing forfeits all of that — and the tide remembers. Each release
+stacks **Tide Favor** (max ×5; Epic-or-better releases stack 2), and
+every stack bends all later casts that day toward Rare-or-better water
+(Epic-or-better weight ×1.32 per stack) and richer fish (+12% value per
+stack), shown live in the odds panel and favor pips. Release five
+commons in the morning and the dusk hunt is genuinely different water —
+but Marla never releases, the day is ~24 casts, and favor is forgotten
+overnight. Around that hook: read the live rarity odds, pick spot and
+bait, cast into the deep ring, tell a nibble from the real bite, win a
+tension fight against a surging trophy, finish three daily contracts,
+upgrade tackle, read the day ledger. Every system is visible in the
+always-on panel: clock, weather, coins, favor, odds, contracts, rival
+bars, catch log (released fish marked REL), and collection.
 
 ## 34 species, 6 rarity tiers
 
@@ -64,8 +73,11 @@ surges more often (5% Common → 65% Mythic).
    when a surge is telegraphed or the line snaps at 100%. Slack line too
    long and the fish shakes free. The rod bends, the line goes taut and
    reddens, the fish thrashes at the surface with splash particles.
-4. **Landed** — rarity banner with stars, species, weight, coin value,
-   new-species callout, and a WebAudio fanfare that grows with tier.
+4. **Keep or release** — rarity banner with stars, species, weight and
+   coin value, then the choice on screen: **Space** keeps (+coins,
+   contracts, Marla race), **R** releases (Tide Favor +1, +2 for
+   Epic-or-better). The banner and panel buttons spell out both sides
+   and the favor you would reach, so the sacrifice is always informed.
 
 ## Contracts, rival, shop, ledger
 
@@ -83,7 +95,8 @@ surges more often (5% Common → 65% Mythic).
 
 ## Controls
 
-- **Space** — cast / lock power / strike / hold to reel
+- **Space** — cast / lock power / strike / hold to reel / keep fish
+- **R** — release landed fish for Tide Favor
 - **1–4** — spot · **Q / W / E** — bait · **S** — shop
 - **Mouse / touch** — click panel buttons, hold the action button to reel
 

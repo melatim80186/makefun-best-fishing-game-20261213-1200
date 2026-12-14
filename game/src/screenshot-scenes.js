@@ -1,7 +1,9 @@
-// Tideledger — deterministic screenshot scenes (?shot=1..4). Each scene
-// forces a full game state and freezes animation on a good frame so the
-// contact sheet shows the real game: a Legendary tension fight, the bite
-// plunge, a Mythic landing, and the shop + day ledger at dusk.
+// THE TIDE REMEMBERS — deterministic screenshot scenes (?shot=1..4).
+// Each scene forces a full game state and freezes animation on a good
+// frame so the contact sheet shows the real game and its hook: a
+// Legendary tension fight in ×4-favored water, the bite plunge, a
+// Mythic landing with the keep-or-release choice on screen, and the
+// shop + day ledger at dusk.
 "use strict";
 
 function shotLog(state, rows) {
@@ -67,6 +69,12 @@ TL.applyShot = function (state) {
     state.dayEarned = 486;
     state.rivalCoins = 462;
     state.upgrades = { rod: 1, line: 1, charm: 1 };
+    state.tideFavor = 4;
+    state.releasedToday = 4;
+    state.favorPeak = 4;
+    state.message = "Tide Favor ×4 — released fish bend the odds";
+    state.messageColor = "#6ee7d8";
+    state.messageT = 2.6;
     state.mode = "fight";
     state.current = { species: TL.speciesByName("Glass Koi"), kg: 4.6, value: 451, spot: 3 };
     state.tension = 68;
@@ -82,6 +90,8 @@ TL.applyShot = function (state) {
       ["Scarlet Arowana", 3.1, 105], ["Ember Koi", 1.8, 61], ["Jade Perch", 1.2, 22],
       ["Verdant Koi", 1.6, 29], ["Harbor Perch", 0.9, 9],
     ]);
+    state.log[2].released = true;
+    state.log[4].released = true;
     shotCollection(state, [8, 6, 3, 1, 1, 0]);
     shotShadows(state, [
       ["Violet Ray", 660, 590, 120, -1], ["Lantern Fry", 430, 612, 64, 1],
@@ -135,6 +145,9 @@ TL.applyShot = function (state) {
     state.dayEarned = 3246;
     state.rivalCoins = 512;
     state.upgrades = { rod: 2, line: 2, charm: 2 };
+    state.tideFavor = 5;
+    state.releasedToday = 5;
+    state.favorPeak = 5;
     state.mode = "landed";
     state.lastCatch = { species: TL.speciesByName("Dawnveil Serpent"), kg: 18.4, value: 2760, spot: 3, isNew: true };
     shotContracts(state, [
@@ -165,8 +178,12 @@ TL.applyShot = function (state) {
     state.upgrades = { rod: 2, line: 1, charm: 2 };
     state.mode = "dayend";
     state.shopOpen = true;
+    state.tideFavor = 3;
+    state.releasedToday = 4;
+    state.favorPeak = 5;
     state.daySummary = {
       day: 3, catches: 16, earned: 742, contractsDone: 3, newSpecies: 2,
+      released: 4, favorPeak: 5,
       best: "Glass Koi 4.6kg", rival: 688, won: true,
     };
     shotContracts(state, [

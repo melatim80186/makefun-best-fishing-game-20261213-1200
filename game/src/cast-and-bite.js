@@ -103,8 +103,8 @@ TL.updateCastAndBite = function (state, dt) {
     }
     if (state.waitT >= state.biteAt) {
       const odds = TL.computeOdds(state.spot, state.bait, TL.phaseOf(state.dayT),
-        state.weather, state.upgrades.charm, state.castQuality);
-      state.current = TL.rollCatch(odds, state.spot, TL.phaseOf(state.dayT), state.bait, Math.random);
+        state.weather, state.upgrades.charm, state.castQuality, state.tideFavor);
+      state.current = TL.rollCatch(odds, state.spot, TL.phaseOf(state.dayT), state.bait, Math.random, state.tideFavor);
       state.current.spot = state.spot;
       state.biteWindow = TL.RARITIES[state.current.species.tier].biteMs / 1000;
       state.biteRemain = state.biteWindow;
@@ -140,6 +140,8 @@ TL.pressAction = function (state) {
   } else if (state.mode === "bite") {
     TL.startFight(state);
   } else if (state.mode === "landed") {
-    TL.advanceDay(state);
+    // Space keeps the fish. Releasing is the deliberate R / button
+    // choice, never an accident of mashing through the banner.
+    TL.resolveCatch(state, true);
   }
 };

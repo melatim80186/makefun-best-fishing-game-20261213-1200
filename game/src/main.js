@@ -1,7 +1,11 @@
-// Tideledger — game state and main loop. One day runs dawn to dusk:
-// choose spot + bait against live odds, cast into the deep ring, read
-// nibbles vs the real bite, win the tension fight, bank coins, finish
-// contracts, out-fish Marla, upgrade tackle, read the day ledger.
+// THE TIDE REMEMBERS — game state and main loop. One day runs dawn to
+// dusk: choose spot + bait against live odds, cast into the deep ring,
+// read nibbles vs the real bite, win the tension fight — then the hook
+// decision: KEEP the fish for coins and contracts, or RELEASE it and
+// the tide remembers. Every release stacks Tide Favor (max 5, Epic-or-
+// better releases stack 2), and each stack bends every later cast that
+// day toward Rare-or-better water and richer fish. Sacrifice commons
+// early to hunt legend at dusk, or bank safe coins and race Marla.
 "use strict";
 
 TL.UPGRADES = [
@@ -39,6 +43,7 @@ function newState() {
     coins: 150, catchCount: 0, dayEarned: 0,
     rivalCoins: 0, rivalTimer: 4, rivalFlash: 0,
     contracts: TL.newContracts(1), contractsDone: 0,
+    tideFavor: 0, releasedToday: 0, favorPeak: 0,
     log: [], collection: new Set(), newSpeciesToday: 0, bestCatch: null,
     upgrades: { rod: 0, line: 0, charm: 0 },
     shopOpen: false, daySummary: null,
@@ -71,6 +76,9 @@ TL.advanceDay = function (state) {
   else state.mode = "idle";
 };
 
+// Landing does not bank anything yet: the fish hangs in the banner
+// while the player chooses. Collection counts either way (you caught
+// it); coins, contracts and the Marla race only move if you KEEP it.
 TL.landCatch = function (state) {
   const c = state.current;
   c.isNew = !state.collection.has(c.species.id);
@@ -78,18 +86,7 @@ TL.landCatch = function (state) {
     state.collection.add(c.species.id);
     state.newSpeciesToday += 1;
   }
-  state.coins += c.value;
-  state.dayEarned += c.value;
   state.catchCount += 1;
-  state.log.unshift(c);
-  if (state.log.length > 12) state.log.pop();
-  if (!state.bestCatch || c.value > state.bestCatch.value) state.bestCatch = c;
-  const reward = TL.updateContracts(state, c);
-  if (reward > 0) {
-    state.coins += reward;
-    TL.showMessage(state, "Contract complete! +" + reward + " coins", "#7dffb0");
-    TL.sound.coin();
-  }
   state.lastCatch = c;
   state.current = null;
   state.holding = false;
@@ -97,6 +94,44 @@ TL.landCatch = function (state) {
   TL.spawnSplash(state, 440, TL.WATER_Y + 16, 30);
   TL.sound.splash();
   TL.sound.fanfare(c.species.tier);
+};
+
+// The hook decision, made after every single catch.
+// KEEP: bank the coins, tick contracts, feed the rival race.
+// RELEASE: forfeit all of that; the tide remembers — +1 Tide Favor
+// stack (+2 for Epic-or-better), capped at 5, lasting until dusk.
+// Each stack lifts Rare-or-better odds and fish value on every later
+// cast today, so five released commons turn the dusk hunt into
+// genuinely different water. Marla never releases. That is the race.
+TL.resolveCatch = function (state, keep) {
+  if (state.mode !== "landed" || !state.lastCatch) return;
+  const c = state.lastCatch;
+  if (keep) {
+    state.coins += c.value;
+    state.dayEarned += c.value;
+    if (!state.bestCatch || c.value > state.bestCatch.value) state.bestCatch = c;
+    const reward = TL.updateContracts(state, c);
+    if (reward > 0) {
+      state.coins += reward;
+      TL.showMessage(state, "Contract complete! +" + reward + " coins", "#7dffb0");
+      TL.sound.coin();
+    } else {
+      TL.showMessage(state, "Kept +" + c.value + " coins", "#ffd678");
+    }
+  } else {
+    const gain = c.species.tier >= 3 ? 2 : 1;
+    state.tideFavor = Math.min(5, state.tideFavor + gain);
+    state.favorPeak = Math.max(state.favorPeak, state.tideFavor);
+    state.releasedToday += 1;
+    c.released = true;
+    TL.showMessage(state, "Released — the tide remembers · Tide Favor ×" +
+      state.tideFavor, "#6ee7d8");
+    TL.spawnSplash(state, 440, TL.WATER_Y + 18, 36, "rgba(110,231,216,0.9)");
+    TL.sound.splash();
+  }
+  state.log.unshift(c);
+  if (state.log.length > 12) state.log.pop();
+  TL.advanceDay(state);
 };
 
 TL.endDay = function (state) {
@@ -108,6 +143,8 @@ TL.endDay = function (state) {
     earned: state.dayEarned,
     contractsDone: state.contractsDone,
     newSpecies: state.newSpeciesToday,
+    released: state.releasedToday,
+    favorPeak: state.favorPeak,
     best: state.bestCatch
       ? state.bestCatch.species.name + " " + state.bestCatch.kg.toFixed(1) + "kg"
       : "—",
@@ -128,6 +165,10 @@ TL.startNextDay = function (state) {
   state.rivalTimer = 4;
   state.contracts = TL.newContracts(state.day);
   state.contractsDone = 0;
+  // The tide forgets overnight: favor is a within-day investment.
+  state.tideFavor = 0;
+  state.releasedToday = 0;
+  state.favorPeak = 0;
   state.log = [];
   state.newSpeciesToday = 0;
   state.bestCatch = null;

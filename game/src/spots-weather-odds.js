@@ -50,10 +50,14 @@ TL.phaseOf = function (dayT) {
 // Live rarity odds as percentages. Starter setup (Shallows + Worm, morning,
 // clear) lands near 77% Common; a tuned Lantern Pier dusk hunt with Royal
 // Bait, drizzle and a maxed charm pushes Epic-or-better past 22% with
-// Mythic around 3.5%.
-TL.computeOdds = function (spotIdx, baitIdx, phase, weather, charmLvl, castQuality) {
+// Mythic around 3.5%. Tide Favor (released fish, 0-5 stacks) is the
+// biggest lever the player controls: each stack multiplies Rare weight
+// by 1.14 and Epic-or-better by 1.32, so a full ×5 favor more than
+// doubles Epic-or-better water — paid for with five forfeited catches.
+TL.computeOdds = function (spotIdx, baitIdx, phase, weather, charmLvl, castQuality, tideFavor) {
   const spot = TL.SPOTS[spotIdx];
   const bait = TL.BAITS[baitIdx];
+  const favor = tideFavor || 0;
   const w = spot.base.slice();
   for (let tier = 0; tier < 6; tier++) {
     w[tier] *= bait.mult[tier];
@@ -61,6 +65,8 @@ TL.computeOdds = function (spotIdx, baitIdx, phase, weather, charmLvl, castQuali
     if (tier >= 3 && weather === "drizzle") w[tier] *= 1.1;
     if (tier >= 3) w[tier] *= 1 + charmLvl * 0.06;
     if (tier >= 2 && castQuality) w[tier] *= 1 + castQuality * 0.22;
+    if (tier === 2) w[tier] *= 1 + favor * 0.14;
+    if (tier >= 3) w[tier] *= 1 + favor * 0.32;
   }
   // The Dawnveil Serpent only rises at Lantern Pier at dusk on Royal Bait.
   if (!(spotIdx === 3 && phase === 3 && baitIdx === 2)) w[5] *= 0.06;
@@ -72,7 +78,7 @@ TL.computeOdds = function (spotIdx, baitIdx, phase, weather, charmLvl, castQuali
 
 // Roll a tier from the odds table, then a species inside that tier weighted
 // by favourite spot / hour / bait, then weight and coin value.
-TL.rollCatch = function (odds, spotIdx, phase, baitIdx, rng) {
+TL.rollCatch = function (odds, spotIdx, phase, baitIdx, rng, tideFavor) {
   const roll = rng() * 100;
   let acc = 0;
   let tier = 0;
@@ -98,6 +104,8 @@ TL.rollCatch = function (odds, spotIdx, phase, baitIdx, rng) {
     if (pick <= 0) { species = pool[i]; break; }
   }
   const kg = species.kgMin + (species.kgMax - species.kgMin) * Math.pow(rng(), 1.55);
-  const value = Math.max(1, Math.round(kg * TL.RARITIES[tier].coinPerKg * (0.9 + rng() * 0.2)));
+  // Favored water also pays richer: +12% coin value per favor stack.
+  const favorMult = 1 + (tideFavor || 0) * 0.12;
+  const value = Math.max(1, Math.round(kg * TL.RARITIES[tier].coinPerKg * (0.9 + rng() * 0.2) * favorMult));
   return { species: species, kg: Math.round(kg * 10) / 10, value: value };
 };

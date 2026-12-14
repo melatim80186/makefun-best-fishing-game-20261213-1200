@@ -524,6 +524,16 @@ function drawSceneChip(ctx, state) {
   ctx.fillStyle = "#bcd2e8";
   ctx.font = "13px system-ui, sans-serif";
   ctx.fillText(spot.tag + (state.weather === "drizzle" ? "  ·  drizzle +Epic odds" : "  ·  clear"), 30, 59);
+  // Tide Favor pips: released fish the tide is still remembering.
+  if (state.tideFavor > 0) {
+    ctx.fillStyle = "rgba(10,16,30,0.66)";
+    TL.roundRect(ctx, 16, 76, 236, 30, 10);
+    ctx.fill();
+    ctx.fillStyle = "#6ee7d8";
+    ctx.font = "900 15px system-ui, sans-serif";
+    ctx.fillText("TIDE FAVOR ×" + state.tideFavor + "  " +
+      "●".repeat(state.tideFavor) + "○".repeat(5 - state.tideFavor), 30, 96);
+  }
 }
 
 function drawPowerMeter(ctx, state) {
@@ -657,13 +667,21 @@ function drawLandedBanner(ctx, state, t) {
   ctx.fillText(c.species.name, 440, 494);
   ctx.font = "bold 24px system-ui, sans-serif";
   ctx.fillStyle = "#ffd678";
-  ctx.fillText(c.kg.toFixed(1) + " kg   ·   +" + c.value + " coins", 440, 532);
+  ctx.fillText(c.kg.toFixed(1) + " kg   ·   worth +" + c.value + " coins", 440, 532);
   ctx.font = "bold 16px system-ui, sans-serif";
   ctx.fillStyle = c.isNew ? "#7dffb0" : "#bcd2e8";
-  ctx.fillText(c.isNew ? "NEW SPECIES — collection " + state.collection.size + "/34" : "Collection " + state.collection.size + "/34", 440, 560);
+  ctx.fillText(c.isNew ? "NEW SPECIES — collection " + state.collection.size + "/34" : "Collection " + state.collection.size + "/34", 440, 558);
+  // The hook decision, spelled out on the banner itself.
+  const gain = c.species.tier >= 3 ? 2 : 1;
+  const nextFavor = Math.min(5, state.tideFavor + gain);
+  ctx.font = "900 17px system-ui, sans-serif";
+  ctx.fillStyle = "#ffd678";
+  ctx.fillText("SPACE  KEEP +" + c.value + "c", 330, 620);
+  ctx.fillStyle = "#6ee7d8";
+  ctx.fillText("R  RELEASE → favor ×" + nextFavor, 562, 620);
+  ctx.font = "13px system-ui, sans-serif";
   ctx.fillStyle = "#8fa8c4";
-  ctx.font = "14px system-ui, sans-serif";
-  ctx.fillText("SPACE / click to keep fishing", 440, 618);
+  ctx.fillText("released fish bend every later cast today toward legend", 440, 642);
 }
 
 function drawToast(ctx, state) {
@@ -751,12 +769,13 @@ TL.drawDayLedger = function (ctx, state, x, y, w) {
     ["Coins earned", s.earned + ""],
     ["Contracts done", s.contractsDone + "/3"],
     ["New species", s.newSpecies + ""],
+    ["Released · favor peak", (s.released || 0) + " · ×" + (s.favorPeak || 0)],
     ["Best catch", s.best],
     ["You vs Marla", s.earned + " — " + s.rival],
   ];
   ctx.font = "bold 18px system-ui, sans-serif";
   rows.forEach(function (row, i) {
-    const ry = y + 76 + i * 34;
+    const ry = y + 72 + i * 30;
     ctx.textAlign = "left";
     ctx.fillStyle = "#bcd2e8";
     ctx.fillText(row[0], x + 24, ry);

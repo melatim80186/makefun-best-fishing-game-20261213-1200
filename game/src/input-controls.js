@@ -1,4 +1,5 @@
-// Tideledger — input: Space casts / strikes / hold-to-reels, 1-4 pick the
+// THE TIDE REMEMBERS — input: Space casts / strikes / hold-to-reels /
+// KEEPS a landed fish, R releases it to stack Tide Favor, 1-4 pick the
 // spot, Q/W/E pick the bait, S toggles the tackle shop. Mouse mirrors
 // everything: click panel buttons, hold the action button to reel.
 "use strict";
@@ -13,6 +14,8 @@ TL.handleButton = function (state, action) {
     if (state.mode === "idle" || state.mode === "dayend") state.shopOpen = !state.shopOpen;
   } else if (action.indexOf("buy:") === 0) {
     TL.buyUpgrade(state, action.slice(4));
+  } else if (action === "release") {
+    TL.resolveCatch(state, false);
   } else if (action === "nextday") {
     TL.startNextDay(state);
   }
@@ -36,6 +39,9 @@ TL.initInput = function (canvas, state) {
     else if (e.key === "w" || e.key === "W") TL.handleButton(state, "bait:1");
     else if (e.key === "e" || e.key === "E") TL.handleButton(state, "bait:2");
     else if (e.key === "s" || e.key === "S") TL.handleButton(state, "shop");
+    else if (e.key === "r" || e.key === "R" || e.key === "x" || e.key === "X") {
+      if (state.mode === "landed" && !state.shopOpen) TL.resolveCatch(state, false);
+    }
     else if (e.key === "Enter" && state.mode === "dayend" && !state.shopOpen) TL.startNextDay(state);
   });
   window.addEventListener("keyup", function (e) {
